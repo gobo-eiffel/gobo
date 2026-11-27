@@ -115,7 +115,7 @@ typedef volatile struct {
  * Information about values of variables.
  */
 typedef volatile struct {
-	char* volatile name;
+	const char* volatile name;
 	EIF_TYPE_INDEX volatile type_id; /* Type id, 0 implies a reference type. */
 	void* volatile address; /* Where to find the value. */
 } GE_debug_variable;
