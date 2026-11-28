@@ -214,6 +214,9 @@ extern int GE_str8_is_inbetween(EIF_CHARACTER_8* s, EIF_INTEGER count, EIF_CHARA
  */
 extern int GE_str32_is_inbetween(EIF_CHARACTER_32* s, EIF_INTEGER count, EIF_CHARACTER_32* s1, EIF_INTEGER count1, EIF_CHARACTER_32* s2, EIF_INTEGER count2);
 
+/* Compare strings in a case-insensitive way for ASCII characters (<= 127). */
+extern int GE_stricmp(const char *s1, const char *s2);
+
 #ifdef __cplusplus
 }
 #endif

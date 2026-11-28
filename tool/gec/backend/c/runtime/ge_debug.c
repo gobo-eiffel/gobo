@@ -49,28 +49,64 @@
 extern "C" {
 #endif
 
+/*
+ * Running threads:
+ * - All Eiffel threads, including the main thread and SCOOP processors.
+ *   Their associated data are available in a variable of type `GE_context`.
+ * - The debugger thread.
+ * Available mutexes in the debugger:
+ * - Global mutex `GE_debug_mutex`.
+ * - One mutex `debug_mutex` per Eiffel thread.
+ * Mutexes usage:
+ * - `GE_debug_mutex` cannot be locked by a thread if it already has a
+ *   lock on a thread's `debug_mutex` (even its own mutex).
+ * - A thread can lock its own `debug_mutex`.
+ * - A thread should have a lock on `GE_debug_mutex` before locking
+ *   another thread's `debug_mutex`.
+ */
+
+
 /* Maximum value for a thread id, frame id, etc. accepted by ADP. (2^31 -1 ) */
 #define GE_DEBUG_MAX_ID 2147483647
 
-/* Maixium number of string characters displayed in the debugger. */
+/* Maximum number of string characters displayed in the debugger. */
 #define GE_DEBUG_MAX_STRING_COUNT 50
 
-/* Pipes to communicate with the VS Code Eiffel debugger adapter. */
+/*
+ * Pipes to communicate with the VS Code Eiffel debugger adapter.
+ *
+ * Modified by the debugger thread (or by the main thread before
+ * any other thread gets created) and accessed by all threads.
+ * - To modify: need a lock on `GE_debug_mutex`.
+ * - To access: need a lock on `GE_debug_mutex`.
+ */
 static FILE* GE_debug_in = NULL;
 static FILE* GE_debug_out = NULL;
 #define GOBO_DEBUG_PIPE_IN "GOBO_DEBUG_PIPE_IN"
 #define GOBO_DEBUG_PIPE_OUT "GOBO_DEBUG_PIPE_OUT"
 
-/* Mutex to access debug data. */
+/* Mutex to access debugger data. */
 static EIF_MUTEX_TYPE* GE_debug_mutex = 0;
 
 /*
  * Has the VS Code Eiffel debugger adapter indicated that
  * it is OK now to run the Eiffel program?
+ * 
+ * Set and accessed by the main thread before
+ * starting other threads. No need to protect
+ * it with a mutex.
  */
 static int GE_debug_configuration_done = 0;
 
-/* Debugger status. */
+/*
+ * Debugger status.
+ *
+ * Modified and accessed by all threads.
+ * - To modify: need a lock on `GE_debug_mutex` and all
+ *   threads' `debug_status_pending` true.
+ * - To access: need a lock on `GE_debug_mutex` or the
+ *   current thread's `debug_status_pending` false.
+ */
 static int GE_debug_is_stopping = 0;
 static int GE_debug_is_stopped = 0;
 static uint32_t GE_debug_stopped_thread_id = 0;
@@ -82,12 +118,24 @@ static uint32_t GE_debug_step_in_thread_id = 0;
 static uint32_t GE_debug_step_out_thread_id = 0;
 static uint32_t GE_debug_step_level = 0;
 
-/* Exception breakpoints. */
+/*
+ * Exception breakpoints.
+ * Modified by the debugger thread, accessed by all threads.
+ * - To modify: need a lock on `GE_debug_mutex` and all
+ *   threads' `debug_status_pending` true.
+ * - To access: need a lock on `GE_debug_mutex`.
+ */
 static int GE_debug_exception_breakpoint_raised = 0;
 static int GE_debug_exception_breakpoint_uncaught = 0;
 static int GE_debug_exception_breakpoint_unretried = 0;
 
-/* Enabled Exception categories. */
+/*
+ * Enabled Exception categories.
+ * Modified by the debugger thread, accessed by all threads.
+ * - To modify: need a lock on `GE_debug_mutex` and all
+ *   threads' `debug_status_pending` true.
+ * - To access: need a lock on `GE_debug_mutex`.
+ */
 static int GE_debug_exception_breakpoint_categories[] = {
 	0,	/* Nothing */
 	0,	/* GE_EX_VOID */
@@ -125,16 +173,38 @@ static int GE_debug_exception_breakpoint_categories[] = {
 	0	/* GE_EX_REGION_ID */
 };
 
-/* Used to generate debugger thread ids. */
+/*
+ * Used to generate debugger thread ids.
+ *
+ * Modified and accessed by all threads.
+ * - To modify: need a lock on `GE_debug_mutex`.
+ * - To access: need a lock on `GE_debug_mutex`.
+ */
 static uint32_t GE_debug_thread_counter = 0;
 
-/* Eiffel execution threads. */
+/*
+ * Eiffel execution threads.
+ * Modified and accessed by all threads.
+ * - To modify: need a lock on `GE_debug_mutex`.
+ * - To access: need a lock on `GE_debug_mutex`.
+ * Same thing for each thread's `next_thread`.
+ */
 static GE_context* GE_debug_first_thread = 0;
 static GE_context* GE_debug_last_thread = 0;
 
 /*
- * Set 'debug_status_pending' in all threads except `a_thread` (if not NULL)
+ * Set 'debug_status_pending' in all threads except `a_thread` (if not NULL).
  *
+ * `debug_status_pending` is modified and accessed by all threads,
+ * not just its associated thread.
+ * - To modify: need a lock on `GE_debug_mutex` and a lock
+ *   on the associated thread's `debug_mutex`, or a lock on
+ *   the associated thread's `debug_mutex` if it the current thread.
+ * - To access: need a lock on `GE_debug_mutex` or a lock on
+ *   on the associated thread's `debug_mutex`.
+ *
+ * Called by the thread associated with `a_thread` if not NULL, by the 
+ * debug thread otherwise.
  * Not thread-safe.
  * Need to be protected by:
  * - `GE_debug_mutex`.
@@ -160,11 +230,12 @@ static void GE_unprotected_debug_set_status_pending(GE_context* a_thread)
 /*
  * Write escaped version of `s` to `GE_debug_out`.
  * 
+ * Called by all threads.
  * Not thread-safe.
  * Need to be protected by:
  * - `GE_debug_mutex`.
  */
-static void GE_debug_write_escaped_string(const char* s)
+static void GE_unprotected_debug_write_escaped_string(const char* s)
 {
 	int i = 0;
 	char c;
@@ -212,6 +283,8 @@ static void GE_debug_write_escaped_string(const char* s)
  * If all Eiffel threads are stopped or blocking, send notification
  * to VS Code Eiffel debugger adapter and return 1. Return 0 otherwise.
  * 
+ * Called by the thread associated with `a_thread` if not NULL, by the 
+ * debug thread otherwise.
  * Not thread-safe.
  * Need to be protected by:
  * - `GE_debug_mutex`.
@@ -257,10 +330,10 @@ static int GE_unprotected_debug_check_and_send_all_stopped(GE_context* a_thread)
 		if (strcmp(GE_debug_stopped_reason, "exception") == 0) {
 			fprintf(GE_debug_out, ",\"text\":\"");
 			if (GE_debug_stopped_exception_tag && GE_debug_stopped_exception_tag[0] != '\0') {
-				GE_debug_write_escaped_string(GE_debug_stopped_exception_tag);
+				GE_unprotected_debug_write_escaped_string(GE_debug_stopped_exception_tag);
 				fprintf(GE_debug_out, ": ");
 			}
-			GE_debug_write_escaped_string(GE_exception_tag(GE_debug_stopped_exception_code));
+			GE_unprotected_debug_write_escaped_string(GE_exception_tag(GE_debug_stopped_exception_code));
 			fprintf(GE_debug_out, "\"");
 		}
 		fprintf(GE_debug_out, "}}\n");
@@ -273,6 +346,7 @@ static int GE_unprotected_debug_check_and_send_all_stopped(GE_context* a_thread)
  * Eiffel thread with a given debugger thread id.
  * Null if not found.
  * 
+ * Called by the debugger thread.
  * Not thread-safe.
  * Need to be protected by:
  * - `GE_debug_mutex`.
@@ -294,6 +368,7 @@ static GE_context* GE_unprotected_debug_thread_with_id(uint32_t a_id)
 /*
  * Add `a_thread` to the list of Eiffel threads known by the debugger.
  * 
+ * Called by the thread associated with `a_thread`.
  * Thread-safe.
  * Protected by:
  * - `GE_debug_mutex`.
@@ -322,10 +397,11 @@ void GE_debug_register_thread(GE_context* a_thread)
 /*
  * Remove `a_thread` from the list of Eiffel threads known by the debugger.
  * 
+ * Called by the thread associated with `a_thread`.
  * Thread-safe.
  * Protected by:
  * - `GE_debug_mutex`.
- * - Mutex of `a_thread`.
+ * - Mutex of each thread.
  */
 void GE_debug_remove_thread(GE_context* a_thread)
 {
@@ -371,32 +447,10 @@ void GE_debug_remove_thread(GE_context* a_thread)
 	GE_mutex_unlock((EIF_POINTER)GE_debug_mutex);
 }
 
-#ifdef GE_WINDOWS
-/* Compare strings in a case-insensitive way for ASCII characters (<= 127). */
-static int GE_stricmp(const char *s1, const char *s2)
-{
-	int c1, c2;
-
-	do {
-		c1 = (unsigned char) *s1++;
-		c2 = (unsigned char) *s2++;
-
-		if (c1 <= 127 && c2 <= 127) {
-			c1 = tolower(c1);
-			c2 = tolower(c2);
-		}
-
-		if (c1 != c2) {
-			return c1 - c2;
-		}
-	} while (c1 != 0);
-	return 0;
-}
-#endif
-
 /*
  * Breakpoints for file `filename` if any, NULL otherwise.
  * 
+ * Called by the debugger thread.
  * Thread-safe.
  */
 static GE_debug_file_breakpoints* GE_debug_breakpoints_for_file(char* filename)
@@ -417,6 +471,7 @@ static GE_debug_file_breakpoints* GE_debug_breakpoints_for_file(char* filename)
 /*
  * Breakpoint at line `line` in `breakpoints` if any, NULL otherwise.
  * 
+ * Called by the debugger thread.
  * Thread-safe.
  */
 static GE_debug_breakpoint* GE_debug_breakpoint_at_line(uint32_t line, GE_debug_file_breakpoints* breakpoints)
@@ -434,10 +489,21 @@ static GE_debug_breakpoint* GE_debug_breakpoint_at_line(uint32_t line, GE_debug_
 
 /*
  * Disable all breakpoints in `breakpoints`.
+ * Set all threads's `debug_status_pending` to true beforehand.
+ *
+ * Breakpoint status are modified by the debug thread and
+ * accessed by all threads.
+ * - To modify: need a lock on `GE_debug_mutex` and all
+ *   threads' `debug_status_pending` true.
+ * - To access: need a lock on `GE_debug_mutex` or the
+ *   current thread's `debug_status_pending` false.
  * 
+ * Called by the debugger thread.
  * Not thread-safe.
  * Need to be protected by:
  * - `GE_debug_mutex`.
+ * Protected by:
+ * - Mutex of each thread.
  */
 static void GE_unprotected_debug_disable_all_file_breakpoints(GE_debug_file_breakpoints* breakpoints)
 {
@@ -451,11 +517,33 @@ static void GE_unprotected_debug_disable_all_file_breakpoints(GE_debug_file_brea
 }
 
 /*
- * Disable all exception breakpoints.
- * 
+ * Disable all breakpoints.
+ * Set all threads's `debug_status_pending` to true beforehand.
+ *
+ * Called by the debugger thread.
  * Not thread-safe.
  * Need to be protected by:
  * - `GE_debug_mutex`.
+ * Protected by:
+ * - Mutex of each thread.
+ */
+static void GE_unprotected_debug_disable_all_breakpoints()
+{
+	uint32_t i;
+	for (i = 0; i < GE_debug_breakpoint_count; i++) {
+		GE_unprotected_debug_disable_all_file_breakpoints(GE_debug_breakpoints[i]);
+	}
+}
+
+/*
+ * Disable all exception breakpoints.
+ * Set all threads's `debug_status_pending` to true beforehand.
+ * 
+ * Called by the debugger thread.
+ * Not thread-safe.
+ * Need to be protected by:
+ * - `GE_debug_mutex`.
+ * - Mutex of each thread.
  */
 static void GE_unprotected_debug_disable_all_exception_breakpoints()
 {
@@ -467,10 +555,13 @@ static void GE_unprotected_debug_disable_all_exception_breakpoints()
 
 /*
  * Disable all exception categories.
+ * Set all threads's `debug_status_pending` to true beforehand.
  * 
+ * Called by the debugger thread.
  * Not thread-safe.
  * Need to be protected by:
  * - `GE_debug_mutex`.
+ * - Mutex of each thread.
  */
 static void GE_unprotected_debug_disable_all_exception_categories()
 {
@@ -483,11 +574,14 @@ static void GE_unprotected_debug_disable_all_exception_categories()
 
 /*
  * Enable exception category `category_id`.
+ * Set all threads's `debug_status_pending` to true beforehand.
  * Return 0 if this category is unknown.
  * 
+ * Called by the debugger thread.
  * Not thread-safe.
  * Need to be protected by:
  * - `GE_debug_mutex`.
+ * - Mutex of each thread.
  */
 static int GE_unprotected_debug_enable_exception_category(char* category_id)
 {
@@ -567,9 +661,12 @@ static int GE_unprotected_debug_enable_exception_category(char* category_id)
 /*
  * Pause all Eiffel threads.
  * 
+ * Called by the debugger thread.
  * Not thread-safe.
  * Need to be protected by:
  * - `GE_debug_mutex`.
+ * Protected by:
+ * - Mutex of each thread.
  */
 static void GE_unprotected_debug_pause_all()
 {
@@ -587,6 +684,7 @@ static void GE_unprotected_debug_pause_all()
 /*
  * Continue execution of all Eiffel threads.
  * 
+ * Called by the debugger thread.
  * Not thread-safe.
  * Need to be protected by:
  * - `GE_debug_mutex`.
@@ -622,6 +720,7 @@ static void GE_unprotected_debug_continue_all()
  * Continue execution of all Eiffel threads.
  * Move one step over the same frame in thread `thread_id`.
  * 
+ * Called by the debugger thread.
  * Not thread-safe.
  * Need to be protected by:
  * - `GE_debug_mutex`.
@@ -674,6 +773,7 @@ static void GE_unprotected_debug_step_next(uint32_t thread_id)
  * Continue execution of all Eiffel threads.
  * Step into the next frame in thread `thread_id`.
  * 
+ * Called by the debugger thread.
  * Not thread-safe.
  * Need to be protected by:
  * - `GE_debug_mutex`.
@@ -726,6 +826,7 @@ static void GE_unprotected_debug_step_in(uint32_t thread_id)
  * Continue execution of all Eiffel threads.
  * Step out of the current frame in thread `thread_id`.
  * 
+ * Called by the debugger thread.
  * Not thread-safe.
  * Need to be protected by:
  * - `GE_debug_mutex`.
@@ -774,7 +875,11 @@ static void GE_unprotected_debug_step_out(uint32_t thread_id)
 	}
 }
 
-/* Is `c` a printable unicode character? */
+/*
+ * Is `c` a printable unicode character?
+ *
+ * Thread-safe.
+ */
 static int GE_debug_is_printable_cp(uint32_t c)
 {
     if (c > 0x10FFFF)                  return 0;  // beyond Unicode
@@ -797,11 +902,12 @@ static int GE_debug_is_printable_cp(uint32_t c)
 /*
  * Write printable version of `c` to `GE_debug_out`.
  * 
+ * Called by the debugger thread.
  * Not thread-safe.
  * Need to be protected by:
  * - `GE_debug_mutex`.
  */
-static void GE_debug_write_printable_character(const uint32_t c)
+static void GE_unprotected_debug_write_printable_character(const uint32_t c)
 {
 	if (c > 0xFFFF || (c > 127 && !GE_debug_is_printable_cp(c))) {
 		fprintf(GE_debug_out, "%%/%u/", c);
@@ -857,6 +963,7 @@ static void GE_debug_write_printable_character(const uint32_t c)
 /*
  * Write `a_variable` to `GE_debug_out`.
  * 
+ * Called by the debugger thread.
  * Not thread-safe.
  * Need to be protected by:
  * - `GE_debug_mutex`.
@@ -889,7 +996,7 @@ static void GE_unprotected_debug_write_variable(GE_debug_variable* a_variable)
 				}
 				fprintf(GE_debug_out, " \\\"");
 				for (i = 0; i < l_count; i++) {
-					GE_debug_write_printable_character((uint32_t)l_special[i]);
+					GE_unprotected_debug_write_printable_character((uint32_t)l_special[i]);
 				}
 				if (l_count > GE_DEBUG_MAX_STRING_COUNT) {
 					fprintf(GE_debug_out, "...");
@@ -905,7 +1012,7 @@ static void GE_unprotected_debug_write_variable(GE_debug_variable* a_variable)
 				}
 				fprintf(GE_debug_out, " \\\"");
 				for (i = 0; i < l_count; i++) {
-					GE_debug_write_printable_character((uint32_t)l_special[i]);
+					GE_unprotected_debug_write_printable_character((uint32_t)l_special[i]);
 				}
 				if (l_count > GE_DEBUG_MAX_STRING_COUNT) {
 					fprintf(GE_debug_out, "...");
@@ -921,7 +1028,7 @@ static void GE_unprotected_debug_write_variable(GE_debug_variable* a_variable)
 				}
 				fprintf(GE_debug_out, " \\\"");
 				for (i = 0; i < l_count; i++) {
-					GE_debug_write_printable_character((uint32_t)l_special[i]);
+					GE_unprotected_debug_write_printable_character((uint32_t)l_special[i]);
 				}
 				if (l_count > GE_DEBUG_MAX_STRING_COUNT) {
 					fprintf(GE_debug_out, "...");
@@ -937,7 +1044,7 @@ static void GE_unprotected_debug_write_variable(GE_debug_variable* a_variable)
 				}
 				fprintf(GE_debug_out, " \\\"");
 				for (i = 0; i < l_count; i++) {
-					GE_debug_write_printable_character((uint32_t)l_special[i]);
+					GE_unprotected_debug_write_printable_character((uint32_t)l_special[i]);
 				}
 				if (l_count > GE_DEBUG_MAX_STRING_COUNT) {
 					fprintf(GE_debug_out, "...");
@@ -975,12 +1082,12 @@ static void GE_unprotected_debug_write_variable(GE_debug_variable* a_variable)
 	} else if ((GE_type_infos[l_type_id].flags & GE_TYPE_FLAG_BASIC_MASK) == GE_TYPE_FLAG_CHARACTER_8) {
 		EIF_CHARACTER_8 l_value = *(EIF_CHARACTER_8*)a_variable->address;
 		fprintf(GE_debug_out, "\"%u '", (uint32_t)l_value);
-		GE_debug_write_printable_character((uint32_t)l_value);
+		GE_unprotected_debug_write_printable_character((uint32_t)l_value);
 		fprintf(GE_debug_out, "'\",\"type\":\"CHARACTER_8\",\"variablesReference\":0}");
 	} else if ((GE_type_infos[l_type_id].flags & GE_TYPE_FLAG_BASIC_MASK) == GE_TYPE_FLAG_CHARACTER_32) {
 		EIF_CHARACTER_32 l_value = *(EIF_CHARACTER_32*)a_variable->address;
 		fprintf(GE_debug_out, "\"%u '", (uint32_t)l_value);
-		GE_debug_write_printable_character((uint32_t)l_value);
+		GE_unprotected_debug_write_printable_character((uint32_t)l_value);
 		fprintf(GE_debug_out, "'\",\"type\":\"CHARACTER_32\",\"variablesReference\":0}");
 	} else if ((GE_type_infos[l_type_id].flags & GE_TYPE_FLAG_BASIC_MASK) == GE_TYPE_FLAG_INTEGER_8) {
 		EIF_INTEGER_8 l_value = *(EIF_INTEGER_8*)a_variable->address;
@@ -1032,6 +1139,7 @@ static void GE_unprotected_debug_write_variable(GE_debug_variable* a_variable)
 /*
  * Write body of "threads" response to `GE_debug_out`.
  * 
+ * Called by the debugger thread.
  * Not thread-safe.
  * Need to be protected by:
  * - `GE_debug_mutex`.
@@ -1078,6 +1186,7 @@ static void GE_unprotected_debug_write_threads_body()
  * after `start_frame`). The response may include less frames if there are less
  * actual frames than requested.
  *
+ * Called by the debugger thread.
  * Not thread-safe.
  * Need to be protected by:
  * - `GE_debug_mutex`.
@@ -1136,15 +1245,15 @@ static void GE_unprotected_debug_write_stack_trace_body(uint32_t thread_id, uint
 			fputc(',', GE_debug_out);
 		}
 		fprintf(GE_debug_out, "{\"id\":{\"threadId\":%u,\"frameId\":\"0x%016" EIF_POINTER_DISPLAY "\"},\"name\":\"", thread_id, (uintptr_t)l_call);
-		GE_debug_write_escaped_string(l_call->feature_name);
+		GE_unprotected_debug_write_escaped_string(l_call->feature_name);
 		fprintf(GE_debug_out, "\",\"line\":%u,\"column\":%u", l_call->line, l_call->column);
 		if (!l_call->caller || strcmp(l_call->feature_name, "GC dispose") == 0 || strcmp(l_call->feature_name, "SCOOP initialization") == 0) {
 			fprintf(GE_debug_out, ",\"presentationHint\":\"label\"");
 		} else {
 			fprintf(GE_debug_out, ",\"source\":{\"name\":\"");
-			GE_debug_write_escaped_string(l_call->class_name);
+			GE_unprotected_debug_write_escaped_string(l_call->class_name);
 			fprintf(GE_debug_out, "\",\"path\":\"");
-			GE_debug_write_escaped_string(l_call->filename);
+			GE_unprotected_debug_write_escaped_string(l_call->filename);
 			fprintf(GE_debug_out, "\"}");
 		}
 		fputc('}', GE_debug_out);
@@ -1157,6 +1266,7 @@ static void GE_unprotected_debug_write_stack_trace_body(uint32_t thread_id, uint
 /*
  * Write body of "scopes" response for `a_frame` to `GE_debug_out`.
  *
+ * Called by the debugger thread.
  * Not thread-safe.
  * Need to be protected by:
  * - `GE_debug_mutex`.
@@ -1210,6 +1320,7 @@ static void GE_unprotected_debug_write_scopes_body(uint32_t thread_id, GE_call* 
 /*
  * Write body of "argumentVariables" response for `a_frame` to `GE_debug_out`.
  *
+ * Called by the debugger thread.
  * Not thread-safe.
  * Need to be protected by:
  * - `GE_debug_mutex`.
@@ -1265,6 +1376,7 @@ static void GE_unprotected_debug_write_argument_variables_body(uint32_t thread_i
 /*
  * Write body of "localVariables" response for `a_frame` to `GE_debug_out`.
  *
+ * Called by the debugger thread.
  * Not thread-safe.
  * Need to be protected by:
  * - `GE_debug_mutex`.
@@ -1320,6 +1432,7 @@ static void GE_unprotected_debug_write_local_variables_body(uint32_t thread_id, 
 /*
  * Write body of "attributeVariables" response for `a_frame` to `GE_debug_out`.
  *
+ * Called by the debugger thread.
  * Not thread-safe.
  * Need to be protected by:
  * - `GE_debug_mutex`.
@@ -1454,6 +1567,8 @@ typedef enum {
  * The caller is reponsible for freeing its memory.
  * Return 0 if an error occured when reading from `GE_debug_in`.
  *
+ * Called by the debugger thread (or by the main thread before
+ * any other thread gets created).
  * Thread-safe.
  * Note that the current thread is the only thread which
  * can modify the value of `GE_debug_in` and which can
@@ -1515,6 +1630,8 @@ static char* GE_debug_get_string(GE_debug_read_status* status)
  * Receive a request from VS Code Eiffel debugger adapter
  * and process it.
  *
+ * Called by the debugger thread (or by the main thread before
+ * any other thread gets created).
  * Thread-safe.
  */
 static void GE_debug_receive_request()
@@ -1538,6 +1655,9 @@ static void GE_debug_receive_request()
 			fprintf(GE_debug_out, "{\"type\":\"event\",\"event\":\"protocolError\",\"body\":{},\"message\":\"'type' is missing in request\"}\n");
 			fflush(GE_debug_out);
 		}
+		GE_unprotected_debug_disable_all_breakpoints();
+		GE_unprotected_debug_disable_all_exception_breakpoints();
+		GE_unprotected_debug_disable_all_exception_categories();
 		GE_unprotected_debug_continue_all();
 		GE_debug_out = NULL;
 		GE_debug_in = NULL;
@@ -1549,6 +1669,9 @@ static void GE_debug_receive_request()
 		GE_mutex_lock((EIF_POINTER)GE_debug_mutex);
 		fprintf(GE_debug_out, "{\"type\":\"event\",\"event\":\"protocolError\",\"body\":{},\"message\":\"'id' is missing in request\"}\n");
 		fflush(GE_debug_out);
+		GE_unprotected_debug_disable_all_breakpoints();
+		GE_unprotected_debug_disable_all_exception_breakpoints();
+		GE_unprotected_debug_disable_all_exception_categories();
 		GE_unprotected_debug_continue_all();
 		GE_debug_out = NULL;
 		GE_debug_in = NULL;
@@ -1562,6 +1685,9 @@ static void GE_debug_receive_request()
 		fprintf(GE_debug_out, "{\"type\":\"response\",\"id\":%s,\"success\":false,\"body\":{},\"message\":\"'command' missing in request.\"}\n", id);
 		fprintf(GE_debug_out, "{\"type\":\"event\",\"event\":\"protocolError\",\"body\":{},\"message\":\"The Eiffel debugger connection is no longer available.\"}\n");
 		fflush(GE_debug_out);
+		GE_unprotected_debug_disable_all_breakpoints();
+		GE_unprotected_debug_disable_all_exception_breakpoints();
+		GE_unprotected_debug_disable_all_exception_categories();
 		GE_unprotected_debug_continue_all();
 		GE_debug_out = NULL;
 		GE_debug_in = NULL;
@@ -2088,6 +2214,9 @@ static void GE_debug_receive_request()
 	} else if(strcmp(command, "disconnect") == 0) {
 		/* Handle 'disconnect'. */
 		fprintf(GE_debug_out, "{\"type\":\"response\",\"id\":%s,\"success\":true,\"body\":{}}\n", id);
+		GE_unprotected_debug_disable_all_breakpoints();
+		GE_unprotected_debug_disable_all_exception_breakpoints();
+		GE_unprotected_debug_disable_all_exception_categories();
 		GE_unprotected_debug_continue_all();
 		l_disconnected = 1;
 	
@@ -2105,6 +2234,9 @@ GE_debug_receive_done:
 	} else if (!GE_debug_in) {
 		fprintf(GE_debug_out, "{\"type\":\"event\",\"event\":\"protocolError\",\"body\":{},\"message\":\"The Eiffel debugger connection is no longer available.\"}\n");
 		fflush(GE_debug_out);
+		GE_unprotected_debug_disable_all_breakpoints();
+		GE_unprotected_debug_disable_all_exception_breakpoints();
+		GE_unprotected_debug_disable_all_exception_categories();
 		GE_unprotected_debug_continue_all();
 		GE_debug_out = NULL;
 	}
@@ -2115,18 +2247,20 @@ GE_debug_receive_done:
  * Receive requests from VS Code Eiffel debugger adapter
  * and process them.
  *
+ * Called by the debugger thread.
  * Thread-safe.
- * Note that the current thread is the only thread
- * which can modify the value of `GE_debug_in`.
- * No need to protect their access with a mutex.
  */
 static void GE_debug_receive_requests()
 {
+	/*
+	 * Note that the current thread is the only thread
+	 * which can modify the value of `GE_debug_in`.
+	 * No need to protect its access with a mutex.
+	 */
 	while (GE_debug_in) {
 		GE_debug_receive_request();
 	}
 }
-
 
 #if defined(_MSC_VER)
 /* Handler to avoid a crash when calling `_fdopen` with an invalid file descriptor. */
@@ -2162,7 +2296,9 @@ static int get_env_fd(const char *name, int *fd)
 }
 
 /*
- * Initialize debugging facilities. *
+ * Initialize debugging facilities.
+ *
+ * Called by the main thread before any other thread gets created.
  * Thread-safe.
  * Note that the current thread is the only thread
  * currently running. No need to protect anything
@@ -2226,6 +2362,7 @@ void GE_debug_init(GE_context* a_thread)
 /*
  * Is `a_breakpoint` enabled, or is it the following step (next, in or out) in the expected thread?
  * 
+ * Called by the thread associated with `a_thread`.
  * Not thread-safe.
  * Need to be protected by:
  * - Mutex of `a_thread`.
@@ -2285,10 +2422,11 @@ static int GE_unprotected_debug_stoppable_breakpoint(GE_context* a_thread, GE_de
 /*
  * Action executed when breakpoint `a_breakpoint` is hit.
  * 
+ * Called by the thread associated with `a_thread`.
  * Thread-safe.
  * Protected by:
  * - `GE_debug_mutex`.
- * - Mutex of `a_thread`.
+ * - Mutex of each thread.
  */
 void GE_debug_hit_breakpoint(GE_context* a_thread, GE_debug_breakpoint* a_breakpoint)
 {
@@ -2366,6 +2504,7 @@ void GE_debug_hit_breakpoint(GE_context* a_thread, GE_debug_breakpoint* a_breakp
 /*
  * Can `a_thread` be stopped on an exception of code `a_code` ?
  * 
+ * Called by the thread associated with `a_thread`.
  * Not thread-safe.
  * Need to be protected by:
  * - Mutex of `a_thread`.
@@ -2417,10 +2556,11 @@ static int GE_unprotected_debug_stoppable_exception_breakpoint(GE_context* a_thr
 /*
  * Action executed when exception breakpoint is hit.
  * 
+ * Called by the thread associated with `a_thread`.
  * Thread-safe.
  * Protected by:
  * - `GE_debug_mutex`.
- * - Mutex of `a_thread`.
+ * - Mutex of each thread.
  */
 void GE_debug_hit_exception_breakpoint(GE_context* a_thread, long code, const char* tag)
 {
@@ -2490,10 +2630,11 @@ void GE_debug_hit_exception_breakpoint(GE_context* a_thread, long code, const ch
 /*
  * Set `is_blocking` status of `a_thread`.
  * 
+ * Called by the thread associated with `a_thread`.
  * Thread-safe.
  * Protected by:
  * - `GE_debug_mutex`.
- * - Mutex of `a_thread`.
+ * - Mutex of each thread.
  */
 void GE_debug_set_blocking(GE_context* a_thread, uint8_t a_value)
 {
@@ -2549,6 +2690,7 @@ void GE_debug_set_blocking(GE_context* a_thread, uint8_t a_value)
 /*
  * Set position of `call`.
  * 
+ * Called by the thread associated with `a_thread`.
  * Thread-safe.
  * Protected by:
  * - Mutex of `a_thread`.
@@ -2564,6 +2706,7 @@ void GE_debug_set_call_position(GE_context* a_thread, GE_call* call, uint32_t li
 /*
  * Set class_name/filename of `call`.
  * 
+ * Called by the thread associated with `a_thread`.
  * Thread-safe.
  * Protected by:
  * - Mutex of `a_thread`.
