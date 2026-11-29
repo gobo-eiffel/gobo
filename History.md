@@ -36,6 +36,10 @@
   arguments such as `a /= Void` or `attached a` as correctness preconditions
   at compile time instead of delaying until run time to realize that they
   are not wait conditions.
+* Added command-line option `--debug` to compile with debugging
+  facilities turned on. This option is used when running Eiffel
+  systems in VS Code debugger, with breakpoints, step by step
+  execution, exceptions and variables inspection.
 
 ### gelsp
 

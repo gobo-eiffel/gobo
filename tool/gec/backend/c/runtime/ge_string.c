@@ -653,6 +653,27 @@ int GE_str32_is_inbetween(EIF_CHARACTER_32* s, EIF_INTEGER count, EIF_CHARACTER_
 	return ((GE_str32_compare(s, count, s1, count1) >= 0) && (GE_str32_compare(s, count, s2, count2) <= 0));
 }
 
+/* Compare strings in a case-insensitive way for ASCII characters (<= 127). */
+int GE_stricmp(const char *s1, const char *s2)
+{
+	int c1, c2;
+
+	do {
+		c1 = (unsigned char) *s1++;
+		c2 = (unsigned char) *s2++;
+
+		if (c1 <= 127 && c2 <= 127) {
+			c1 = tolower(c1);
+			c2 = tolower(c2);
+		}
+
+		if (c1 != c2) {
+			return c1 - c2;
+		}
+	} while (c1 != 0);
+	return 0;
+}
+
 #ifdef __cplusplus
 }
 #endif

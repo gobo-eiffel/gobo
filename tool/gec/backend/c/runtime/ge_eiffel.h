@@ -152,6 +152,8 @@ typedef unsigned char uint8_t;
 typedef unsigned short uint16_t;
 typedef unsigned int uint32_t;
 typedef unsigned __int64 uint64_t;
+#define PRId64 "lld"
+#define PRIu64 "llu"
 #else
 #if defined (__BORLANDC__) && (__BORLANDC__ < 0x600) /* Borland before 6.0 */
 typedef signed char int8_t;
@@ -162,6 +164,8 @@ typedef unsigned char uint8_t;
 typedef unsigned short uint16_t;
 typedef unsigned long int uint32_t;
 typedef unsigned __int64 uint64_t;
+#define PRId64 "lld"
+#define PRIu64 "llu"
 #else
 #include <inttypes.h>
 #endif
@@ -329,7 +333,11 @@ typedef EIF_NATIVE_CHAR* EIF_FILENAME;
 #define EIF_TEST(x) ((x) ? EIF_TRUE : EIF_FALSE)
 
 #define EIF_IS_WORKBENCH EIF_FALSE
+#ifdef EIF_WINDOWS
+#define EIF_POINTER_DISPLAY "llX"
+#else
 #define EIF_POINTER_DISPLAY "lX"
+#endif
 
 /* For INTEGER and NATURAL manifest constants */
 #define GE_int8(x) x

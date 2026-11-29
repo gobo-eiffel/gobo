@@ -34,6 +34,11 @@
 #include "ge_thread.h"
 #endif
 #endif
+#ifdef GE_DEBUG_MODE
+#ifndef GE_DEBUG_H
+#include "ge_debug.h"
+#endif
+#endif
 
 #ifdef EIF_WINDOWS
 #ifdef __LCC__
@@ -288,7 +293,7 @@ static void GE_print_object_location_reason_effect(GE_exception_trace_buffer* a_
 
 		/* Print object address with 16 digits to be ready when pointers
 		 * will be on 64 bits on all platform. */
-	sprintf(buffer, "<%016" EIF_POINTER_DISPLAY ">  ", (unsigned long)(uintptr_t)a_object_addr);
+	sprintf(buffer, "<%016" EIF_POINTER_DISPLAY ">  ", (uintptr_t)a_object_addr);
 	GE_append_to_exception_trace_buffer(a_trace, buffer);
 
 	if (l_location_count > 22) {
@@ -333,21 +338,21 @@ static void GE_print_exception_trace(GE_context* a_context, long a_code, const c
 	char* l_root_feature = "root's creation";
 	const char* l_class_name;
 	const char* l_feature_name;
-	unsigned long l_thread_id = 0;
+	uintptr_t l_thread_id = 0;
 	char* l_thread_name = "";
-	unsigned long l_region_id = 0;
+	uintptr_t l_region_id = 0;
 
 #ifdef GE_USE_THREADS
 	if (a_context == GE_main_context) {
 			/* Main thread. */
 		l_thread_name = "Root thread";
 	} else {
-		l_thread_id = (unsigned long)(uint64_t)a_context->thread->thread_id;
+		l_thread_id = (uintptr_t)a_context->thread->thread_id;
 		l_thread_name = "Child thread";
 	}
 #endif	
 #ifdef GE_USE_SCOOP
-	l_region_id = (unsigned long)(uint64_t)a_context->region;
+	l_region_id = (uintptr_t)a_context->region;
 	sprintf(buffer, "%s\n", "******************************** SCOOP exception ******************************");
 	GE_append_to_exception_trace_buffer(a_trace, buffer);
 	sprintf(buffer,"%-10.10s 0x%016" EIF_POINTER_DISPLAY " %-12.12s 0x%" EIF_POINTER_DISPLAY " %s\n", "In region", l_region_id, "(region id)", l_thread_id, "(thread id)");
@@ -441,7 +446,23 @@ GE_context* GE_new_context(int is_scoop_processor)
 	l_context->exception_trace_enabled = '\1';
 	l_context->storable_discard_pointer_values = '\1';
 	l_context->pre_ecma_mapping_status = 1;
+#ifdef GE_DEBUG_MODE
+	l_context->debug_mutex = (EIF_MUTEX_TYPE*)GE_mutex_create();
+	l_context->debug_condition_variable = (EIF_COND_TYPE*)GE_condition_variable_create();
+#endif
 	return l_context;
+}
+
+/*
+ * Free memory allocated by `a_context'.
+ */
+void GE_free_context(GE_context* a_context)
+{
+#ifdef GE_DEBUG_MODE
+	GE_mutex_destroy(a_context->debug_mutex);
+	GE_condition_variable_destroy(a_context->debug_condition_variable);
+#endif
+	GE_free(a_context);
 }
 
 /*
@@ -665,6 +686,9 @@ static void GE_raise_exception(long code, int new_obj, int signal_code, int erro
 		if ((code != GE_EX_FAIL) && l_trace) {
 			GE_append_to_exception_trace_buffer(&l_context->last_exception_trace, l_trace);
 		}
+#ifdef GE_DEBUG_MODE
+		GE_debug_hit_exception_breakpoint(l_context, code, tag);
+#endif
 		GE_call_set_exception_data(l_context, code, new_obj, signal_code, error_code, tag, recipient, eclass, rf_routine, rf_class, l_trace, line_number, is_invariant_entry);
 		l_context->raising_exception = '\0';
 		l_context->exception_code = 0;

@@ -20,7 +20,7 @@
 #ifndef GE_ONCE_H
 #include "ge_once.h"
 #endif
-#ifdef GE_USE_THREADS
+#if defined(GE_USE_THREADS) || defined(GE_DEBUG_MODE)
 #ifndef GE_THREAD_TYPES_H
 #include "ge_thread_types.h"
 #endif
@@ -110,16 +110,36 @@ typedef volatile struct {
 	uint32_t volatile capacity;
 } GE_exception_trace_buffer;
 
+#ifdef GE_DEBUG_MODE
+/*
+ * Information about values of variables.
+ */
+typedef volatile struct {
+	const char* volatile name;
+	EIF_TYPE_INDEX volatile type_id; /* Type id, 0 implies a reference type. */
+	void* volatile address; /* Where to find the value. */
+} GE_debug_variable;
+#endif
+
 /*
  * Information about the feature being executed.
  */
 typedef volatile struct GE_call_struct GE_call;
 struct GE_call_struct {
-#ifdef GE_USE_CURRENT_IN_EXCEPTION_TRACE
+#if defined(GE_USE_CURRENT_IN_EXCEPTION_TRACE) || defined(GE_DEBUG_MODE)
 	void* volatile object; /* Current object */
 #endif
 	const char* volatile class_name;
 	const char* volatile feature_name;
+#ifdef GE_DEBUG_MODE
+	const char* volatile filename;
+	uint32_t volatile line;
+	uint32_t volatile column;
+	GE_debug_variable** volatile arguments;
+	uint32_t volatile argument_count;
+	GE_debug_variable** volatile locals;
+	uint32_t volatile local_count;
+#endif
 	GE_call* volatile caller; /* previous feature in the call chain */
 };
 
@@ -128,8 +148,12 @@ struct GE_call_struct {
  */
 typedef volatile struct GE_rescue_struct GE_rescue;
 struct GE_rescue_struct {
-	GE_jmp_buf jb;
 	GE_rescue* volatile previous; /* previous context in the call chain */
+#ifdef GE_DEBUG_MODE
+	uint8_t volatile is_eiffel; /* associated with an Eiffel rescue clause */
+	uint8_t volatile has_retry; /* does rescue clause contain a 'retry' instruction? */
+#endif
+	GE_jmp_buf jb;
 };
 
 /*
@@ -163,6 +187,15 @@ struct GE_context_struct {
 	GE_scoop_region* volatile region; /* SCOOP region whose processor is executing the current code */
 	char volatile is_region_alive;
 #endif
+#ifdef GE_DEBUG_MODE
+	EIF_MUTEX_TYPE* volatile debug_mutex;
+	EIF_COND_TYPE* volatile debug_condition_variable;
+	uint8_t volatile is_blocking; /* Should the debugger not wait for this thread to reach a breakpoint when stopping all threads? */
+	uint8_t volatile is_stopped; /* Has the execution of this thread been stopped by the debugger? */
+	uint8_t volatile debug_status_pending; /* Does the debugger require its global mutex to be acquired before proceeding further? */
+	uint32_t debug_thread_id; /* Thread id used by the debugger. */
+	GE_context* volatile next_thread; /* Next Eiffel thread known by the debugger. */
+#endif
 };
 #define TC GE_context
 
@@ -170,6 +203,11 @@ struct GE_context_struct {
  * New execution context.
  */
 extern GE_context* GE_new_context(int is_scoop_processor);
+
+/*
+ * Free memory allocated by `a_context'.
+ */
+extern void GE_free_context(GE_context* a_context);
 
 /*
  * Execution context of main thread.
