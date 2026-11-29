@@ -1303,14 +1303,14 @@ static void GE_unprotected_debug_write_scopes_body(uint32_t thread_id, GE_call* 
 	}
 	fprintf(GE_debug_out, "\"success\":true,\"body\":{\"scopes\":[");
 	if (a_frame->argument_count > 0) {
-		fprintf(GE_debug_out, "{\"name\":\"Arguments\",\"presentationHint\":\"arguments\",\"variablesReference\":{\"kind\":\"arguments\",\"id\":\"0x%016" EIF_POINTER_DISPLAY "\",\"threadId\":%u},\"namedVariables\":%u}", (uintptr_t)a_frame, thread_id, a_frame->argument_count);
+		fprintf(GE_debug_out, "{\"name\":\"Arguments\",\"presentationHint\":\"arguments\",\"variablesReference\":{\"kind\":\"arguments\",\"id\":\"0x%016" EIF_POINTER_DISPLAY "\",\"threadId\":%u},\"namedVariables\":%u,\"expsensive\":false}", (uintptr_t)a_frame, thread_id, a_frame->argument_count);
 		nb++;
 	}
 	if (a_frame->local_count > 0) {
 		if (nb > 0) {
 			fputc(',', GE_debug_out);
 		}
-		fprintf(GE_debug_out, "{\"name\":\"Locals\",\"presentationHint\":\"locals\",\"variablesReference\":{\"kind\":\"locals\",\"id\":\"0x%016" EIF_POINTER_DISPLAY "\",\"threadId\":%u},\"namedVariables\":%u}", (uintptr_t)a_frame, thread_id, a_frame->local_count);
+		fprintf(GE_debug_out, "{\"name\":\"Locals\",\"presentationHint\":\"locals\",\"variablesReference\":{\"kind\":\"locals\",\"id\":\"0x%016" EIF_POINTER_DISPLAY "\",\"threadId\":%u},\"namedVariables\":%u,\"expsensive\":false}", (uintptr_t)a_frame, thread_id, a_frame->local_count);
 		nb++;
 	}
 	fprintf(GE_debug_out, "]}");
