@@ -39,6 +39,40 @@
 extern "C" {
 #endif
 
+/*
+ * Running threads:
+ * - One thread per active SCOOP region.
+ * Available mutexes in SCOOP:
+ * - Global mutex `GE_scoop_sessions_count_mutex`.
+ * - Global mutex `GE_scoop_multisessions_mutex`.
+ * - Global mutex `GE_scoop_last_region_id_mutex`.
+ * - Two mutexes `mutex` and `precondition_mutex` per SCOOP region.
+ * - Once mutex `mutex` per SCOOP session.
+ * - Once mutex `mutex` per SCOOP synchronization.
+ * Mutexes usage:
+ * - `GE_scoop_multisessions_mutex` cannot be locked by a thread
+ *   if it already has a lock on another mutex.
+ * - A region mutex cannot be locked by a thread if it already has
+ *   a lock on a session mutex. 
+ * - The mutexes of two regions cannot be loked simultaneously by
+ *   a thread if it does not already have a lock on
+ *   `GE_scoop_multisessions_mutex`.
+ * - The mutexes of two sessions cannot be loked simultaneously by
+ *   a thread if it does not already have a lock on
+ *   `GE_scoop_multisessions_mutex`.
+ * - A thread cannot lock any mutex if it already has a lock on
+ *   a `precondition_mutex`.
+ * - A thread cannot lock any mutex if it already has a lock on
+ *   `GE_scoop_sessions_count_mutex`.
+ * - A thread cannot lock any mutex if it already has a lock on
+ *   `GE_scoop_last_region_id_mutex`.
+ * - A thread cannot lock any mutex if it already has a lock on
+ *   a synchronization mutex.
+ * - A thread cannot lock a synchronization mutex if it already
+ *   has a lock on another mutex.
+ */
+
+
 static void GE_unprotected_scoop_passive_region_wakeup(GE_scoop_region* a_region);
 
 /* 
@@ -55,8 +89,6 @@ static EIF_MUTEX_TYPE* GE_scoop_multisessions_mutex;
  * Not thread-safe.
  * Need to be protected by:
  * - `a_region->mutex`.
- * Protected by:
- * - Mutex of `a_region`'s sessions in case of passive region.
  */
 static void GE_unprotected_scoop_region_wakeup(GE_scoop_region* a_region)
 {
@@ -76,7 +108,6 @@ static void GE_unprotected_scoop_region_wakeup(GE_scoop_region* a_region)
  * Thread-safe.
  * Protected by:
  * - `a_region->mutex`.
- * - Mutex of `a_region`'s sessions in case of passive region.
  */
 static void GE_scoop_region_wakeup(GE_scoop_region* a_region)
 {
@@ -96,7 +127,6 @@ static void GE_scoop_region_wakeup(GE_scoop_region* a_region)
  * Thread-safe.
  * Protected by:
  * - `a_region->mutex`.
- * - Mutex of `a_region`'s sessions.
  */
 static void GE_scoop_passive_region_wakeup(GE_scoop_region* a_region)
 {
@@ -110,7 +140,7 @@ static void GE_scoop_passive_region_wakeup(GE_scoop_region* a_region)
  *
  * Not thread-safe.
  * Need to be protected by:
- * - `GE_scoop_sessions_count_mutex`
+ * - `GE_scoop_sessions_count_mutex`.
  */
 static uint32_t GE_unprotected_scoop_sessions_count;
 
@@ -124,7 +154,7 @@ static EIF_MUTEX_TYPE* GE_scoop_sessions_count_mutex;
  *
  * Thread-safe.
  * Protected by:
- * - `GE_scoop_sessions_count_mutex`
+ * - `GE_scoop_sessions_count_mutex`.
  */
 static uint32_t GE_scoop_sessions_count()
 {
@@ -141,7 +171,7 @@ static uint32_t GE_scoop_sessions_count()
  *
  * Thread-safe.
  * Protected by:
- * - `GE_scoop_sessions_count_mutex`
+ * - `GE_scoop_sessions_count_mutex`.
  */
 uint32_t GE_increment_scoop_sessions_count()
 {
@@ -159,8 +189,8 @@ uint32_t GE_increment_scoop_sessions_count()
  *
  * Thread-safe.
  * Protected by:
- * - `GE_scoop_sessions_count_mutex`
- * - `mutex` of main region
+ * - `GE_scoop_sessions_count_mutex`.
+ * - `mutex` of main region.
  */
 uint32_t GE_decrement_scoop_sessions_count()
 {
@@ -264,6 +294,10 @@ static void GE_scoop_region_destroy(GE_scoop_region* a_region)
 /*
  * To be called by the GC when there is no Eiffel objects
  * in the SCOOP region `a_region' anymore.
+ *
+ * Thread-safe.
+ * Protected by:
+ * - `a_region->mutex`.
  */
 static void GE_scoop_region_dispose(void* a_region, void* data)
 {
@@ -301,6 +335,10 @@ static EIF_MUTEX_TYPE* GE_scoop_last_region_id_mutex;
 
 /*
  * New of SCOOP region.
+ *
+ * Thread-safe.
+ * Protected by:
+ * - `GE_scoop_last_region_id_mutex`.
  */
 GE_scoop_region* GE_new_scoop_region(GE_context* a_context, char a_is_passive)
 {
@@ -347,6 +385,7 @@ GE_scoop_region* GE_new_scoop_region(GE_context* a_context, char a_is_passive)
  * Thread-safe.
  * Protected by:
  * - `a_callee->mutex`.
+ * - `precondition_mutex` of other regions waiting on a precondition.
  */
 static void GE_scoop_region_notify_preconditions(GE_scoop_region* a_callee)
 {
@@ -458,12 +497,12 @@ static void GE_add_scoop_multisession(GE_scoop_session* a_session)
 		GE_mutex_unlock((EIF_POINTER)l_sibling->callee->mutex);
 		l_sibling = l_sibling->next_sibling_session;
 	}
+	GE_mutex_unlock((EIF_POINTER)GE_scoop_multisessions_mutex);
 	l_sibling = a_session;
 	for (i = 0; i < l_count; i++) {
 		GE_scoop_region_wakeup(l_sibling->callee);
 		l_sibling = l_sibling->next_sibling_session;
 	}
-	GE_mutex_unlock((EIF_POINTER)GE_scoop_multisessions_mutex);
 }
 
 /* 
@@ -583,14 +622,15 @@ static void GE_unprotected_move_scoop_session_to_first(GE_scoop_session* a_sessi
  * 
  * Thread-safe.
  * Protected by:
- * -`GE_scoop_multisessions_mutex`.
+ * - `GE_scoop_multisessions_mutex`.
+ * - `a_region->mutex`.
  * - `mutex` of the callee of each session being part of the same
  *   multisession as candidate sessions of `a_region`.
  */
-static void GE_promote_scoop_session(GE_scoop_region* a_region)
+static void GE_scoop_region_promote_session(GE_scoop_region* a_region)
 {
 	GE_scoop_session* l_session;
-	char l_ready = '\1';
+	int l_ready = 0;
 	uint32_t i, l_count = 0;
 	GE_scoop_session* l_sibling;
 	GE_scoop_region* l_sibling_region;
@@ -603,48 +643,51 @@ static void GE_promote_scoop_session(GE_scoop_region* a_region)
 			GE_unprotected_move_scoop_session_to_first(l_session);
 			l_session->is_running = '\1';
 			break;
-		} else {
-			l_sibling = l_session->next_sibling_session;
-			l_count = 1;
-			l_ready = '\1';
-			while (l_sibling != l_session) {
-				l_sibling_region = l_sibling->callee;
-				GE_mutex_lock((EIF_POINTER)l_sibling_region->mutex);
-				l_count++;
-				if ((l_sibling != l_sibling_region->first_session) && l_sibling_region->first_session->is_running) {
-					l_ready = 0;
-					break;
-				}
-				l_sibling = l_sibling->next_sibling_session;
-			}
-			l_sibling = l_session;
-			for (i = 0; i < l_count; i++) {
-				if (l_ready) {
-					GE_unprotected_move_scoop_session_to_first(l_sibling);
-					l_sibling->is_running = '\1';
-				}
-				if (l_sibling != l_session) {
-					l_sibling_region = l_sibling->callee;
-					GE_mutex_unlock((EIF_POINTER)l_sibling_region->mutex);
-				}
-				l_sibling = l_sibling->next_sibling_session;
-			}
-			if (l_ready) {
-				l_sibling = l_session;
-				for (i = 0; i < l_count; i++) {
-					if (l_sibling != l_session) {
-						l_sibling_region = l_sibling->callee;
-						GE_scoop_region_wakeup(l_sibling_region);
-					}
-					l_sibling = l_sibling->next_sibling_session;
-				}
+		}
+		l_sibling = l_session->next_sibling_session;
+		l_count = 1;
+		l_ready = 1;
+		while (l_sibling != l_session) {
+			l_sibling_region = l_sibling->callee;
+			GE_mutex_lock((EIF_POINTER)l_sibling_region->mutex);
+			l_count++;
+			if ((l_sibling != l_sibling_region->first_session) && l_sibling_region->first_session->is_running) {
+				l_ready = 0;
 				break;
 			}
-			l_session = l_session->next;
+			l_sibling = l_sibling->next_sibling_session;
 		}
+		l_sibling = l_session;
+		for (i = 0; i < l_count; i++) {
+			if (l_ready) {
+				GE_unprotected_move_scoop_session_to_first(l_sibling);
+				l_sibling->is_running = '\1';
+			}
+			if (l_sibling != l_session) {
+				l_sibling_region = l_sibling->callee;
+				GE_mutex_unlock((EIF_POINTER)l_sibling_region->mutex);
+			}
+			l_sibling = l_sibling->next_sibling_session;
+		}
+		if (l_ready) {
+			GE_mutex_unlock((EIF_POINTER)a_region->mutex);
+			GE_mutex_unlock((EIF_POINTER)GE_scoop_multisessions_mutex);
+			l_sibling = l_session;
+			for (i = 0; i < l_count; i++) {
+				if (l_sibling != l_session) {
+					l_sibling_region = l_sibling->callee;
+					GE_scoop_region_wakeup(l_sibling_region);
+				}
+				l_sibling = l_sibling->next_sibling_session;
+			}
+			break;
+		}
+		l_session = l_session->next;
 	}
-	GE_mutex_unlock((EIF_POINTER)a_region->mutex);
-	GE_mutex_unlock((EIF_POINTER)GE_scoop_multisessions_mutex);
+	if (!l_ready) {
+		GE_mutex_unlock((EIF_POINTER)a_region->mutex);
+		GE_mutex_unlock((EIF_POINTER)GE_scoop_multisessions_mutex);
+	}
 }
 
 /*
@@ -705,6 +748,7 @@ static void GE_free_scoop_call(GE_scoop_call* a_call)
  * Protected by:
  * - `a_session->mutex`.
  * - `a_session->callee->mutex`.
+ * - `a_call->synchronization->mutex`.
  */
 void GE_scoop_session_add_call(GE_scoop_session* a_session, GE_scoop_call* a_call)
 {
@@ -796,6 +840,7 @@ void GE_scoop_session_add_sync_call(GE_scoop_region* a_caller, GE_scoop_session*
  * Protected by:
  * - `a_session->mutex`.
  * - `a_session->callee->mutex`.
+ * - `a_synchronization->mutex`.
  */
 void GE_scoop_session_add_running_call(GE_scoop_region* a_caller, GE_scoop_session* a_session, GE_scoop_synchronization* a_synchronization)
 {
@@ -1003,6 +1048,8 @@ void GE_scoop_region_remove_precondition(GE_scoop_precondition* a_precondition, 
  * To be executed by the thread associated with `a_caller'.
  * 
  * Thread-safe.
+ * Protected by:
+ * - `a_caller->precondition_mutex`.
  */
 void GE_scoop_region_wait_preconditions(GE_scoop_region* a_caller)
 {
@@ -1107,6 +1154,10 @@ char GE_scoop_region_has_lock_on(GE_scoop_region* a_caller, GE_scoop_region* a_c
 
 /*
  * Execute `a_call'.
+ *
+ * Thread-safe.
+ * Protected by:
+ * - `a_call->synchronization->mutex`.
  */
 static void GE_scoop_call_execute(GE_context* a_context, GE_scoop_session* a_session, GE_scoop_call* a_call)
 {
@@ -1237,6 +1288,10 @@ static void GE_scoop_call_execute(GE_context* a_context, GE_scoop_session* a_ses
 
 /*
  * Execute `a_session'.
+ *
+ * Thread-safe.
+ * Protected by:
+ * - `a_session->mutex`.
  */
 static void GE_scoop_session_execute(GE_context* a_context, GE_scoop_session* a_session)
 {
@@ -1340,7 +1395,6 @@ GE_scoop_session* GE_scoop_session_open(GE_scoop_region* a_caller, GE_scoop_regi
  * Thread-safe.
  * Protected by:
  * - `a_session->mutex`.
- * - `a_session->callee->mutex` when it is a passive region.
  */
 void GE_scoop_session_close(GE_scoop_region* a_caller, GE_scoop_session* a_session, char a_no_wait_condition_notification)
 {
@@ -1404,6 +1458,8 @@ void GE_scoop_session_close(GE_scoop_region* a_caller, GE_scoop_session* a_sessi
  * synchronized with it.
  * 
  * Thread-safe.
+ * Protected by:
+ * - `mutex` of sessions on regions currently locked by `a_callee`.
  */
 void GE_scoop_region_pass_locks(GE_scoop_region* a_caller, GE_scoop_region* a_callee)
 {
@@ -1505,7 +1561,7 @@ static int GE_scoop_processor_run_one_iteration(GE_context* a_context)
 	l_session = l_region->first_session;
 	if (l_session && !l_session->is_running && (l_session->next_sibling_session != l_session)) {
 		GE_mutex_unlock(l_mutex);
-		GE_promote_scoop_session(l_region);
+		GE_scoop_region_promote_session(l_region);
 		GE_mutex_lock(l_mutex);
 		l_session = l_region->first_session;
 		if (!l_session->is_running && (l_session->next_sibling_session != l_session)) {
@@ -1587,8 +1643,6 @@ void GE_scoop_processor_run(GE_context* a_context)
  * Not thread-safe.
  * Need to be protected by:
  * - `a_region->mutex`.
- * Protected by:
- * - Mutex of `a_region`'s sessions.
  */
 static void GE_unprotected_scoop_passive_region_wakeup(GE_scoop_region* a_region)
 {
@@ -1599,7 +1653,7 @@ static void GE_unprotected_scoop_passive_region_wakeup(GE_scoop_region* a_region
 		l_session = a_region->first_session;
 		if (l_session && !l_session->is_running && (l_session->next_sibling_session != l_session)) {
 			GE_mutex_unlock(l_mutex);
-			GE_promote_scoop_session(a_region);
+			GE_scoop_region_promote_session(a_region);
 			GE_mutex_lock(l_mutex);
 			l_session = a_region->first_session;
 			if (l_session && !l_session->is_running && (l_session->next_sibling_session != l_session)) {

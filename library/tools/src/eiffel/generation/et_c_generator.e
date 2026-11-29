@@ -26030,16 +26030,17 @@ feature {NONE} -- SCOOP
 				if a_is_multisession then
 						-- Make sure that sessions which were already locked
 						-- are running (so that we can later synchronize them
-						-- with sessions whihc had not been locked yet).
+						-- with sessions which had not been locked yet).
 					print_indentation
 					current_file.put_string (c_if)
 					current_file.put_character (' ')
 					current_file.put_character ('(')
-					current_file.put_character ('!')
-					current_file.put_string (c_ge_scoop_session_is_running)
-					current_file.put_character ('(')
-					print_separate_argument_session_name (a_name, current_file)
-					current_file.put_character (')')
+					-- current_file.put_character ('!')
+					-- current_file.put_string (c_ge_scoop_session_is_running)
+					-- current_file.put_character ('(')
+					-- print_separate_argument_session_name (a_name, current_file)
+					-- current_file.put_character (')')
+current_file.put_character ('0')
 					current_file.put_character (')')
 					current_file.put_character (' ')
 					current_file.put_character ('{')
