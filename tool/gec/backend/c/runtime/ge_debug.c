@@ -1303,14 +1303,14 @@ static void GE_unprotected_debug_write_scopes_body(uint32_t thread_id, GE_call* 
 	}
 	fprintf(GE_debug_out, "\"success\":true,\"body\":{\"scopes\":[");
 	if (a_frame->argument_count > 0) {
-		fprintf(GE_debug_out, "{\"name\":\"Arguments\",\"presentationHint\":\"arguments\",\"variablesReference\":{\"kind\":\"arguments\",\"id\":\"0x%016" EIF_POINTER_DISPLAY "\",\"threadId\":%u},\"namedVariables\":%u}", (uintptr_t)a_frame, thread_id, a_frame->argument_count);
+		fprintf(GE_debug_out, "{\"name\":\"Arguments\",\"presentationHint\":\"arguments\",\"variablesReference\":{\"kind\":\"arguments\",\"id\":\"0x%016" EIF_POINTER_DISPLAY "\",\"threadId\":%u},\"namedVariables\":%u,\"expensive\":false}", (uintptr_t)a_frame, thread_id, a_frame->argument_count);
 		nb++;
 	}
 	if (a_frame->local_count > 0) {
 		if (nb > 0) {
 			fputc(',', GE_debug_out);
 		}
-		fprintf(GE_debug_out, "{\"name\":\"Locals\",\"presentationHint\":\"locals\",\"variablesReference\":{\"kind\":\"locals\",\"id\":\"0x%016" EIF_POINTER_DISPLAY "\",\"threadId\":%u},\"namedVariables\":%u}", (uintptr_t)a_frame, thread_id, a_frame->local_count);
+		fprintf(GE_debug_out, "{\"name\":\"Locals\",\"presentationHint\":\"locals\",\"variablesReference\":{\"kind\":\"locals\",\"id\":\"0x%016" EIF_POINTER_DISPLAY "\",\"threadId\":%u},\"namedVariables\":%u,\"expensive\":false}", (uintptr_t)a_frame, thread_id, a_frame->local_count);
 		nb++;
 	}
 	fprintf(GE_debug_out, "]}");
@@ -2262,6 +2262,18 @@ static void GE_debug_receive_requests()
 	}
 }
 
+/*
+ * Handler used when `exit()` is called.
+ * Do not use mutex to avoid dead-locks.
+ */
+static void GE_debug_at_exit(void)
+{
+	if (GE_debug_out) {
+		fprintf(GE_debug_out, "{\"type\":\"event\",\"event\":\"exiting\",\"body\":{}}\n");
+		fflush(GE_debug_out);
+	}
+}
+
 #if defined(_MSC_VER)
 /* Handler to avoid a crash when calling `_fdopen` with an invalid file descriptor. */
 void my_invalid_parameter_handler(const wchar_t* expression,
@@ -2347,6 +2359,7 @@ void GE_debug_init(GE_context* a_thread)
 #endif
 		}
 		if (GE_debug_in && GE_debug_out) {
+			atexit(GE_debug_at_exit);
 			fprintf(GE_debug_out, "{\"type\":\"event\",\"event\":\"started\",\"body\":{}}\n");
 			fflush(GE_debug_out);
 			while (!GE_debug_configuration_done && GE_debug_in) {
