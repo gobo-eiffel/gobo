@@ -24,6 +24,8 @@
 #include "ge_gc.h"
 #endif
 
+#include <ctype.h> /* For GE_stricmp */
+
 #ifdef __cplusplus
 extern "C" {
 #endif

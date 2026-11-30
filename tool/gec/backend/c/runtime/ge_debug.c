@@ -37,9 +37,6 @@
 #include <errno.h>
 #include <limits.h>
 #include <sys/stat.h>
-#ifdef GE_WINDOWS
-#include <ctype.h> /* For GE_stricmp */
-#endif
 
 #if defined(_MSC_VER)
 #include <crtdbg.h>  // Required for _set_invalid_parameter_handler
