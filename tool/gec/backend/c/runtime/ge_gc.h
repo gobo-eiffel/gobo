@@ -34,10 +34,10 @@
  * cooperate with the GC on many platforms. 
  * See: https://hboehm.info/gc/gcinterface.html
 */
-#ifdef GE_USE_POSIX_THREADS
+#if defined(GE_USE_POSIX_THREADS)
 #include <pthread.h>
 #include <semaphore.h>
-#elif defined EIF_WINDOWS
+#elif defined(EIF_WINDOWS)
 #include <windows.h>
 #include <process.h>
 #endif

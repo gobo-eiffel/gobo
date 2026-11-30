@@ -4,7 +4,7 @@
 		"C functions used to implement class ARGUMENTS"
 
 	system: "Gobo Eiffel Compiler"
-	copyright: "Copyright (c) 2007-2024, Eric Bezault and others"
+	copyright: "Copyright (c) 2007-2026, Eric Bezault and others"
 	license: "MIT License"
 */
 
@@ -16,9 +16,6 @@
 
 #ifndef GE_ARGUMENTS_H
 #include "ge_arguments.h"
-#endif
-#ifndef GE_CONSOLE_H
-#include "ge_console.h"
 #endif
 
 #ifdef __cplusplus

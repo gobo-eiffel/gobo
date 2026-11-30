@@ -48408,71 +48408,75 @@ feature {NONE} -- Include files
 				if included_cpp_header_filenames.has (a_filename) then
 					included_cpp_header_filenames.remove (a_filename)
 					included_header_filenames.force_last (a_filename)
-				elseif a_filename.same_string ("%"eif_argv.h%"") then
+				elseif a_filename.same_string ("%"eif_argv.h%"") or a_filename.same_string ("<eif_argv.h>") then
 					include_runtime_header_file ("eif_argv.h", False, a_file)
-				elseif a_filename.same_string ("%"eif_cecil.h%"") then
+				elseif a_filename.same_string ("%"eif_cecil.h%"") or a_filename.same_string ("<eif_cecil.h>") then
 					include_runtime_header_file ("eif_cecil.h", False, a_file)
-				elseif a_filename.same_string ("%"eif_console.h%"") then
+				elseif a_filename.same_string ("%"eif_console.h%"") or a_filename.same_string ("<eif_console.h>") then
 					include_runtime_header_file ("eif_console.h", False, a_file)
-				elseif a_filename.same_string ("%"eif_constants.h%"") then
+				elseif a_filename.same_string ("%"eif_constants.h%"") or a_filename.same_string ("<eif_constants.h>") then
 					include_runtime_header_file ("eif_constants.h", False, a_file)
-				elseif a_filename.same_string ("%"eif_dir.h%"") then
+				elseif a_filename.same_string ("%"eif_dir.h%"") or a_filename.same_string ("<eif_dir.h>") then
 					include_runtime_header_file ("eif_dir.h", False, a_file)
-				elseif a_filename.same_string ("%"eif_eiffel.h%"") then
+				elseif a_filename.same_string ("%"eif_eiffel.h%"") or a_filename.same_string ("<eif_eiffel.h>") then
 					include_runtime_header_file ("eif_eiffel.h", False, a_file)
-				elseif a_filename.same_string ("%"eif_except.h%"") then
+				elseif a_filename.same_string ("%"eif_error.h%"") or a_filename.same_string ("<eif_error.h>") then
+					include_runtime_header_file ("eif_error.h", False, a_file)
+				elseif a_filename.same_string ("%"eif_except.h%"") or a_filename.same_string ("<eif_except.h>") then
 					include_runtime_header_file ("eif_except.h", False, a_file)
-				elseif a_filename.same_string ("%"eif_file.h%"") then
+				elseif a_filename.same_string ("%"eif_file.h%"") or a_filename.same_string ("<eif_file.h>") then
 					include_runtime_header_file ("eif_file.h", False, a_file)
-				elseif a_filename.same_string ("%"eif_globals.h%"") then
+				elseif a_filename.same_string ("%"eif_globals.h%"") or a_filename.same_string ("<eif_globals.h>") then
 					include_runtime_header_file ("eif_globals.h", False, a_file)
-				elseif a_filename.same_string ("%"eif_hector.h%"") then
+				elseif a_filename.same_string ("%"eif_hector.h%"") or a_filename.same_string ("<eif_hector.h>") then
 					include_runtime_header_file ("eif_hector.h", False, a_file)
-				elseif a_filename.same_string ("%"eif_lmalloc.h%"") then
+				elseif a_filename.same_string ("%"eif_lmalloc.h%"") or a_filename.same_string ("<eif_lmalloc.h>") then
 					include_runtime_header_file ("eif_lmalloc.h", False, a_file)
-				elseif a_filename.same_string ("%"eif_macros.h%"") then
+				elseif a_filename.same_string ("%"eif_macros.h%"") or a_filename.same_string ("<eif_macros.h>") then
 					include_runtime_header_file ("eif_macros.h", False, a_file)
-				elseif a_filename.same_string ("%"eif_main.h%"") then
+				elseif a_filename.same_string ("%"eif_main.h%"") or a_filename.same_string ("<eif_main.h>") then
 					include_runtime_header_file ("eif_main.h", False, a_file)
-				elseif a_filename.same_string ("%"eif_memory.h%"") then
+				elseif a_filename.same_string ("%"eif_memory.h%"") or a_filename.same_string ("<eif_memory.h>") then
 					include_runtime_header_file ("eif_memory.h", False, a_file)
-				elseif a_filename.same_string ("%"eif_misc.h%"") then
+				elseif a_filename.same_string ("%"eif_misc.h%"") or a_filename.same_string ("<eif_misc.h>") then
 					include_runtime_header_file ("eif_misc.h", False, a_file)
-				elseif a_filename.same_string ("%"eif_path_name.h%"") then
+				elseif a_filename.same_string ("%"eif_object_id.h%"") or a_filename.same_string ("<eif_object_id.h>") then
+					include_runtime_header_file ("eif_object_id.h", False, a_file)
+				elseif a_filename.same_string ("%"eif_offset.h%"") or a_filename.same_string ("<eif_offset.h>") then
+					include_runtime_header_file ("eif_offset.h", False, a_file)
+				elseif a_filename.same_string ("%"eif_path_name.h%"") or a_filename.same_string ("<eif_path_name.h>") then
 					include_runtime_header_file ("eif_path_name.h", False, a_file)
-				elseif a_filename.same_string ("%"eif_plug.h%"") then
+				elseif a_filename.same_string ("%"eif_plug.h%"") or a_filename.same_string ("<eif_plug.h>") then
 					include_runtime_header_file ("eif_plug.h", False, a_file)
-				elseif a_filename.same_string ("%"eif_portable.h%"") then
+				elseif a_filename.same_string ("%"eif_portable.h%"") or a_filename.same_string ("<eif_portable.h>") then
 					include_runtime_header_file ("eif_portable.h", False, a_file)
-				elseif a_filename.same_string ("%"eif_retrieve.h%"") then
+				elseif a_filename.same_string ("%"eif_project.h%"") or a_filename.same_string ("<eif_project.h>") then
+					include_runtime_header_file ("eif_project.h", False, a_file)
+				elseif a_filename.same_string ("%"eif_retrieve.h%"") or a_filename.same_string ("<eif_retrieve.h>") then
 					include_runtime_header_file ("eif_retrieve.h", False, a_file)
-				elseif a_filename.same_string ("<eif_retrieve.h>") then
-						-- This notation is used in class MISMATCH_INFORMATION.
-					include_runtime_header_file ("eif_retrieve.h", False, a_file)
-				elseif a_filename.same_string ("%"eif_scoop.h%"") then
+				elseif a_filename.same_string ("%"eif_scoop.h%"") or a_filename.same_string ("<eif_scoop.h>") then
 					include_runtime_header_file ("eif_scoop.h", False, a_file)
-				elseif a_filename.same_string ("%"eif_sig.h%"") then
+				elseif a_filename.same_string ("%"eif_sig.h%"") or a_filename.same_string ("<eif_sig.h>") then
 					include_runtime_header_file ("eif_sig.h", False, a_file)
-				elseif a_filename.same_string ("%"eif_size.h%"") then
+				elseif a_filename.same_string ("%"eif_size.h%"") or a_filename.same_string ("<eif_size.h>") then
 					include_runtime_header_file ("eif_size.h", False, a_file)
-				elseif a_filename.same_string ("%"eif_store.h%"") then
+				elseif a_filename.same_string ("%"eif_store.h%"") or a_filename.same_string ("<eif_store.h>") then
 					include_runtime_header_file ("eif_store.h", False, a_file)
-				elseif a_filename.same_string ("<eif_system.h>") then
+				elseif a_filename.same_string ("%"eif_struct.h%"") or a_filename.same_string ("<eif_struct.h>") then
+					include_runtime_header_file ("eif_struct.h", False, a_file)
+				elseif a_filename.same_string ("%"eif_system.h%"") or a_filename.same_string ("<eif_system.h>") then
 					include_runtime_header_file ("eif_system.h", False, a_file)
-				elseif a_filename.same_string ("%"eif_threads.h%"") then
+				elseif a_filename.same_string ("%"eif_threads.h%"") or a_filename.same_string ("<eif_threads.h>") then
 					include_runtime_header_file ("eif_threads.h", False, a_file)
-				elseif a_filename.same_string ("<eif_threads.h>") then
-						-- This notation is used in class THREAD_ENVIRONMENT.
-					include_runtime_header_file ("eif_threads.h", False, a_file)
-				elseif a_filename.same_string ("%"eif_traverse.h%"") then
+				elseif a_filename.same_string ("%"eif_traverse.h%"") or a_filename.same_string ("<eif_traverse.h>") then
 					include_runtime_header_file ("eif_traverse.h", False, a_file)
-				elseif a_filename.same_string ("%"eif_types.h%"") then
+				elseif a_filename.same_string ("%"eif_types.h%"") or a_filename.same_string ("<eif_types.h>") then
 					include_runtime_header_file ("eif_types.h", False, a_file)
-				elseif a_filename.same_string ("%"ge_time.h%"") then
+				elseif a_filename.same_string ("%"ge_time.h%"") or a_filename.same_string ("<ge_time.h>") then
 					include_runtime_header_file ("ge_time.h", False, a_file)
-				elseif a_filename.same_string ("%"pretrieve.h%"") then
+				elseif a_filename.same_string ("%"pretrieve.h%"") or a_filename.same_string ("<pretrieve.h>") then
 					include_runtime_header_file ("pretrieve.h", False, a_file)
-				elseif a_filename.same_string ("%"pstore.h%"") then
+				elseif a_filename.same_string ("%"pstore.h%"") or a_filename.same_string ("<pstore.h>") then
 					include_runtime_header_file ("pstore.h", False, a_file)
 				else
 					included_header_filenames.force_last (a_filename)
@@ -48516,9 +48520,13 @@ feature {NONE} -- Include files
 				elseif a_filename.same_string ("eif_cecil.h") then
 					include_runtime_header_file ("ge_eiffel.h", a_force, a_file)
 					l_c_filename := "eif_cecil.c"
+				elseif a_filename.same_string ("eif_config.h") then
+					include_runtime_header_file ("ge_eiffel.h", a_force, a_file)
 				elseif a_filename.same_string ("eif_console.h") then
 					include_runtime_header_file ("ge_eiffel.h", a_force, a_file)
 					l_c_filename := "eif_console.c"
+				elseif a_filename.same_string ("eif_constants.h") then
+					-- No dependency.
 				elseif a_filename.same_string ("eif_dir.h") then
 					include_runtime_header_file ("ge_eiffel.h", a_force, a_file)
 					l_c_filename := "eif_dir.c"
@@ -48542,6 +48550,10 @@ feature {NONE} -- Include files
 					include_runtime_header_file ("ge_exception.h", a_force, a_file)
 					include_runtime_header_file ("eif_threads.h", a_force, a_file)
 					include_runtime_header_file ("eif_size.h", a_force, a_file)
+				elseif a_filename.same_string ("eif_hector.h") then
+					-- No dependency.
+				elseif a_filename.same_string ("eif_lmalloc.h") then
+					-- No dependency.
 				elseif a_filename.same_string ("eif_macros.h") then
 					include_runtime_header_file ("ge_eiffel.h", a_force, a_file)
 				elseif a_filename.same_string ("eif_main.h") then
@@ -48555,15 +48567,20 @@ feature {NONE} -- Include files
 					l_c_filename := "eif_misc.c"
 				elseif a_filename.same_string ("eif_object_id.h") then
 					include_runtime_header_file ("ge_identified.h", a_force, a_file)
+				elseif a_filename.same_string ("eif_offset.h") then
+					include_runtime_header_file ("eif_size.h", a_force, a_file)
 				elseif a_filename.same_string ("eif_path_name.h") then
 					include_runtime_header_file ("ge_eiffel.h", a_force, a_file)
 					l_c_filename := "eif_path_name.c"
 				elseif a_filename.same_string ("eif_plug.h") then
 					l_c_filename := "eif_plug.c"
+				elseif a_filename.same_string ("eif_portable.h") then
+					include_runtime_header_file ("eif_eiffel.h", a_force, a_file)
 				elseif a_filename.same_string ("eif_project.h") then
 					include_runtime_header_file ("ge_eiffel.h", a_force, a_file)
 				elseif a_filename.same_string ("eif_retrieve.h") then
 					include_runtime_header_file ("ge_eiffel.h", a_force, a_file)
+					include_runtime_header_file ("eif_cecil.h", a_force, a_file)
 					l_c_filename := "eif_retrieve.c"
 				elseif a_filename.same_string ("eif_scoop.h") then
 					include_runtime_header_file ("ge_eiffel.h", a_force, a_file)
@@ -48572,11 +48589,15 @@ feature {NONE} -- Include files
 					end
 				elseif a_filename.same_string ("eif_sig.h") Then
 					include_runtime_header_file ("ge_signal.h", a_force, a_file)
+				elseif a_filename.same_string ("eif_size.h") then
+					-- No dependency.
 				elseif a_filename.same_string ("eif_store.h") then
 					include_runtime_header_file ("ge_eiffel.h", a_force, a_file)
 					l_c_filename := "eif_store.c"
 				elseif a_filename.same_string ("eif_struct.h") then
 					include_runtime_header_file ("ge_eiffel.h", a_force, a_file)
+				elseif a_filename.same_string ("eif_system.h") then
+					-- No dependency.
 				elseif a_filename.same_string ("eif_threads.h") then
 					include_runtime_header_file ("eif_cecil.h", a_force, a_file)
 					include_runtime_header_file ("ge_eiffel.h", a_force, a_file)
@@ -48587,6 +48608,8 @@ feature {NONE} -- Include files
 				elseif a_filename.same_string ("eif_traverse.h") then
 					include_runtime_header_file ("ge_eiffel.h", a_force, a_file)
 					l_c_filename := "eif_traverse.c"
+				elseif a_filename.same_string ("eif_types.h") then
+					-- No dependency.
 				elseif a_filename.same_string ("ge_arguments.h") then
 					include_runtime_header_file ("ge_eiffel.h", a_force, a_file)
 					l_c_filename := "ge_arguments.c"
@@ -48596,11 +48619,17 @@ feature {NONE} -- Include files
 				elseif a_filename.same_string ("ge_console.h") then
 					l_c_filename := "ge_console.c"
 				elseif a_filename.same_string ("ge_debug.h") then
-					include_runtime_header_file ("ge_exception.h", a_force, a_file)
+					if debug_mode then
+						include_runtime_header_file ("ge_exception.h", a_force, a_file)
+					end
 					l_c_filename := "ge_debug.c"
 				elseif a_filename.same_string ("ge_deep.h") then
 					include_runtime_header_file ("ge_eiffel.h", a_force, a_file)
 					l_c_filename := "ge_deep.c"
+				elseif a_filename.same_string ("ge_dll.h") then
+					-- No dependency.
+				elseif a_filename.same_string ("ge_eiffel.h") then
+					-- No dependency.
 				elseif a_filename.same_string ("ge_exception.h") then
 					include_runtime_header_file ("ge_eiffel.h", a_force, a_file)
 					include_runtime_header_file ("ge_once.h", a_force, a_file)
@@ -48610,13 +48639,12 @@ feature {NONE} -- Include files
 					l_c_filename := "ge_exception.c"
 				elseif a_filename.same_string ("ge_gc.h") then
 					include_runtime_header_file ("ge_exception.h", a_force, a_file)
-					if use_threads then
-						include_runtime_header_file ("ge_thread_types.h", a_force, a_file)
-					end
 					l_c_filename := "ge_gc.c"
 				elseif a_filename.same_string ("ge_identified.h") then
 					include_runtime_header_file ("ge_eiffel.h", a_force, a_file)
 					l_c_filename := "ge_identified.c"
+				elseif a_filename.same_string ("ge_integer.h") then
+					-- No dependency.
 				elseif a_filename.same_string ("ge_main.h") then
 					include_runtime_header_file ("ge_eiffel.h", a_force, a_file)
 					l_c_filename := "ge_main.c"
@@ -48638,6 +48666,8 @@ feature {NONE} -- Include files
 				elseif a_filename.same_string ("ge_signal.h") then
 					include_runtime_header_file ("ge_eiffel.h", a_force, a_file)
 					l_c_filename := "ge_signal.c"
+				elseif a_filename.same_string ("ge_storable.h") then
+					-- No dependency.
 				elseif a_filename.same_string ("ge_store.h") then
 					include_runtime_header_file ("ge_eiffel.h", a_force, a_file)
 					l_c_filename := "ge_store.c"
@@ -48753,11 +48783,13 @@ feature {NONE} -- Include files
 						include_runtime_header_file ("ge_thread.h", False, a_header_file)
 					end
 				elseif a_filename.same_string ("ge_debug.c") then
-					include_runtime_header_file ("ge_debug.h", False, a_header_file)
-					include_runtime_header_file ("ge_thread.h", False, a_header_file)
-					include_runtime_header_file ("ge_gc.h", False, a_header_file)
-					include_runtime_header_file ("ge_types.h", False, a_header_file)
-					include_runtime_header_file ("ge_string.h", False, a_header_file)
+					if debug_mode then
+						include_runtime_header_file ("ge_debug.h", False, a_header_file)
+						include_runtime_header_file ("ge_thread.h", False, a_header_file)
+						include_runtime_header_file ("ge_gc.h", False, a_header_file)
+						include_runtime_header_file ("ge_types.h", False, a_header_file)
+						include_runtime_header_file ("ge_string.h", False, a_header_file)
+					end
 				elseif a_filename.same_string ("ge_deep.c") then
 					include_runtime_header_file ("ge_deep.h", False, a_header_file)
 					include_runtime_header_file ("ge_gc.h", False, a_header_file)
@@ -48841,9 +48873,9 @@ feature {NONE} -- Include files
 						if use_scoop then
 							include_runtime_header_file ("ge_scoop.h", False, a_header_file)
 						end
-					end
-					if use_threads and debug_mode then
-						include_runtime_header_file ("ge_debug.h", False, a_header_file)
+						if debug_mode then
+							include_runtime_header_file ("ge_debug.h", False, a_header_file)
+						end
 					end
 				elseif a_filename.same_string ("ge_types.c") then
 					include_runtime_header_file ("ge_types.h", False, a_header_file)
