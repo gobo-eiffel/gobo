@@ -9419,7 +9419,7 @@ error_handler.report_warning_message ("**** language not recognized: " + l_langu
 				current_file.put_integer (current_type.id)
 				current_file.put_character (',')
 				current_file.put_string ("(void* volatile)")
-				if current_type.is_expanded then
+				if not current_type.is_expanded then
 					current_file.put_character ('&')
 				end
 				print_current_name (current_file)
