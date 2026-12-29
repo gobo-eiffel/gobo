@@ -6302,6 +6302,8 @@ feature {NONE} -- Expression validity
 					a_right_context.remove_last
 					free_context (l_context)
 				end
+				a_right_context.copy_to_type_context (a_left_context)
+				check_qualified_query_call_expression_validity (a_expression, l_new_query, l_adapted_base_class.base_class, a_left_context, a_call_info)
 			end
 		end
 
