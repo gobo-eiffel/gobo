@@ -22,6 +22,8 @@
   of Eiffel systems.
 * Increased the chances for SCOOP regions to be garbage collected
   by the Boehm GC when they contain no Eiffel objects anymore.
+* Fixed bug (threads waiting forever) in synchronization of already
+  locked SCOOP regions in case of multiple separate arguments.
 
 ## Version 26.11.30 - 30 November 2026
 

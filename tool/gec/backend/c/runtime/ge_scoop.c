@@ -343,7 +343,7 @@ static EIF_MUTEX_TYPE* GE_scoop_last_region_id_mutex;
  * Protected by:
  * - `GE_scoop_last_region_id_mutex`.
  */
-GE_scoop_region* GE_new_scoop_region(GE_context* a_context, char a_is_passive)
+GE_scoop_region* GE_new_scoop_region(GE_context* a_context, uint8_t a_is_passive)
 {
 	GE_scoop_region* l_region;
 
@@ -365,7 +365,7 @@ GE_scoop_region* GE_new_scoop_region(GE_context* a_context, char a_is_passive)
 	l_region->condition_variable = (EIF_COND_TYPE*)GE_condition_variable_create();
 	l_region->precondition_mutex = (EIF_MUTEX_TYPE*)GE_mutex_create();
 	l_region->precondition_condition_variable = (EIF_COND_TYPE*)GE_condition_variable_create();
-	l_region->is_impersonation_allowed = '\1';
+	l_region->is_impersonation_allowed = 1;
 	l_region->is_passive = a_is_passive;
 #ifdef GE_DEBUG_MODE
 	GE_call* l_call = a_context->call;
@@ -494,6 +494,37 @@ static void GE_unprotected_add_scoop_session(GE_scoop_session* a_session)
 }
 
 /* 
+ * Add SCOOP session `a_session' as a call to `a_session->nested_parent`.
+ * Require: `a_session->nested_parent` not NULL.
+ *
+ * To be executed by the thread associated with the caller of `a_session'.
+ * 
+ * Thread-safe.
+ * Protected by:
+ * - `a_session->nested_parent->mutex`.
+ * - `a_session->nested_parent->callee->mutex`.
+ * - `a_session->mutex` to set `a_session->is_submitted`.
+ */
+static void GE_add_scoop_session_call(GE_scoop_session* a_session)
+{
+	if (a_session->is_synchronized) {
+		/* Synchronized sessions are executed by the processor of the caller region. */
+		return;
+	}
+
+	GE_scoop_region* l_caller = 0;
+#ifdef GE_DEBUG_MODE
+	l_caller = a_session->caller;
+#endif
+	GE_scoop_call* l_call = GE_new_scoop_call(l_caller, 0, 0, sizeof(GE_scoop_call));
+	l_call->session = a_session;
+	GE_scoop_session_add_call(a_session->nested_parent, l_call);
+	GE_mutex_lock((EIF_POINTER)a_session->mutex);
+	a_session->is_submitted = 1;
+	GE_mutex_unlock((EIF_POINTER)a_session->mutex);
+}
+
+/* 
  * Add all SCOOP sessions being part of the same multisession as `a_session'
  * to the list of sessions to be executed by the processor of their respective
  * callees.
@@ -510,15 +541,23 @@ static void GE_unprotected_add_scoop_session(GE_scoop_session* a_session)
  */
 static void GE_add_scoop_multisession(GE_scoop_session* a_session)
 {
-	uint32_t i, l_count = 0;
+	uint32_t i;
+	uint32_t l_count = 0;
 	GE_scoop_session* l_sibling;
+	GE_scoop_session* l_was_not_locked = 0;
 	GE_scoop_region* l_region;
 
 	GE_mutex_lock((EIF_POINTER)GE_scoop_multisessions_mutex);
 	l_sibling = a_session;
 	while (1) {
-		l_region = l_sibling->callee;
-		GE_mutex_lock((EIF_POINTER)l_region->mutex);
+		GE_mutex_lock((EIF_POINTER)l_sibling->mutex);
+		l_sibling->is_submitted = 1; /* Avoid infinite recursive calls. */
+		GE_mutex_unlock((EIF_POINTER)l_sibling->mutex);
+		if (!l_sibling->nested_parent) {
+			l_was_not_locked = l_sibling;
+			l_region = l_sibling->callee;
+			GE_mutex_lock((EIF_POINTER)l_region->mutex);
+		}
 		l_count++;
 		l_sibling = l_sibling->next_sibling_session;
 		if (l_sibling == a_session) {
@@ -527,22 +566,39 @@ static void GE_add_scoop_multisession(GE_scoop_session* a_session)
 	}
 	l_sibling = a_session;
 	for (i = 0; i < l_count; i++) {
-		GE_increment_scoop_sessions_count();
-		GE_unprotected_add_scoop_session(l_sibling);
-		GE_mutex_lock((EIF_POINTER)l_sibling->mutex);
-		l_sibling->is_submitted = '\1';
-		GE_mutex_unlock((EIF_POINTER)l_sibling->mutex);
+		if (l_sibling->nested_parent) {
+			if (l_was_not_locked && ! l_sibling->is_synchronized) {
+				GE_scoop_region* l_caller = 0;
+				GE_scoop_synchronization* l_sync = GE_new_scoop_synchronization();
+#ifdef GE_DEBUG_MODE
+				l_caller = l_sibling->caller;
+#endif
+				GE_scoop_session_add_running_call(l_caller, l_was_not_locked, l_sync);
+				GE_scoop_session_add_waiting_call(l_caller, l_sibling, l_sync);
+			}
+			GE_add_scoop_session_call(l_sibling);
+		} else {
+			GE_increment_scoop_sessions_count();
+			GE_unprotected_add_scoop_session(l_sibling);
+			GE_mutex_lock((EIF_POINTER)l_sibling->mutex);
+			l_sibling->is_submitted = 1;
+			GE_mutex_unlock((EIF_POINTER)l_sibling->mutex);
+		}
 		l_sibling = l_sibling->next_sibling_session;
 	}
 	l_sibling = a_session;
 	for (i = 0; i < l_count; i++) {
-		GE_mutex_unlock((EIF_POINTER)l_sibling->callee->mutex);
+		if (!l_sibling->nested_parent) {
+			GE_mutex_unlock((EIF_POINTER)l_sibling->callee->mutex);
+		}
 		l_sibling = l_sibling->next_sibling_session;
 	}
 	GE_mutex_unlock((EIF_POINTER)GE_scoop_multisessions_mutex);
 	l_sibling = a_session;
 	for (i = 0; i < l_count; i++) {
-		GE_scoop_region_wakeup(l_sibling->callee);
+		if (!l_sibling->nested_parent) {
+			GE_scoop_region_wakeup(l_sibling->callee);
+		}
 		l_sibling = l_sibling->next_sibling_session;
 	}
 }
@@ -562,12 +618,16 @@ static void GE_add_scoop_session(GE_scoop_session* a_session)
 	GE_scoop_region* l_region;
 
 	if (a_session->next_sibling_session == a_session) {
+		if (a_session->nested_parent) {
+			GE_add_scoop_session_call(a_session);
+			return;
+		}
 		GE_increment_scoop_sessions_count();
 		l_region = a_session->callee;
 		GE_mutex_lock((EIF_POINTER)l_region->mutex);
 		GE_unprotected_add_scoop_session(a_session);
 		GE_mutex_lock((EIF_POINTER)a_session->mutex);
-		a_session->is_submitted = '\1';
+		a_session->is_submitted = 1;
 		GE_mutex_unlock((EIF_POINTER)a_session->mutex);
 		GE_unprotected_scoop_region_wakeup(l_region);
 		GE_mutex_unlock((EIF_POINTER)l_region->mutex);
@@ -590,7 +650,7 @@ static void GE_remove_scoop_session(GE_scoop_session* a_session)
 {
 	GE_scoop_region* l_region;
 	GE_scoop_session* l_other_session;
-	char l_no_wait_condition_notification;
+	uint8_t l_no_wait_condition_notification;
 	char l_has_wait_condition;
 
 	l_region = a_session->callee;
@@ -685,33 +745,43 @@ static void GE_scoop_region_promote_session(GE_scoop_region* a_region)
 	while (l_session) {
 		if ((l_session->next_sibling_session == l_session) || l_session->is_running) {
 			GE_unprotected_move_scoop_session_to_first(l_session);
-			l_session->is_running = '\1';
+			l_session->is_running = 1;
 			break;
 		}
 		l_sibling = l_session->next_sibling_session;
 		l_count = 1;
 		l_ready = 1;
 		while (l_sibling != l_session) {
-			l_sibling_region = l_sibling->callee;
-			GE_mutex_lock((EIF_POINTER)l_sibling_region->mutex);
 			l_count++;
-			if ((l_sibling != l_sibling_region->first_session) && l_sibling_region->first_session->is_running) {
-				l_ready = 0;
-				break;
+			if (l_sibling->nested_parent) {
+				if (!l_sibling->is_running && !l_sibling->is_synchronized) {
+					l_ready = 0;
+					break;
+				}
+			} else {
+				l_sibling_region = l_sibling->callee;
+				GE_mutex_lock((EIF_POINTER)l_sibling_region->mutex);
+				if (!l_sibling->is_synchronized && (l_sibling != l_sibling_region->first_session) && l_sibling_region->first_session->is_running) {
+					l_ready = 0;
+					break;
+				}
 			}
 			l_sibling = l_sibling->next_sibling_session;
 		}
 		if (l_ready) {
 			l_sibling = l_session;
 			for (i = 0; i < l_count; i++) {
-				GE_unprotected_move_scoop_session_to_first(l_sibling);
-				l_sibling->is_running = '\1';
+				l_sibling_region = l_sibling->callee;
+				if (!l_sibling->nested_parent && !l_sibling_region->first_session->is_running) {
+					GE_unprotected_move_scoop_session_to_first(l_sibling);
+					l_sibling->is_running = 1;
+				}
 				l_sibling = l_sibling->next_sibling_session;
 			}
 		}
 		l_sibling = l_session;
 		for (i = 0; i < l_count; i++) {
-			if (l_sibling != l_session) {
+			if (l_sibling != l_session && !l_sibling->nested_parent) {
 				l_sibling_region = l_sibling->callee;
 				GE_mutex_unlock((EIF_POINTER)l_sibling_region->mutex);
 			}
@@ -722,7 +792,7 @@ static void GE_scoop_region_promote_session(GE_scoop_region* a_region)
 			GE_mutex_unlock((EIF_POINTER)GE_scoop_multisessions_mutex);
 			l_sibling = l_session;
 			for (i = 0; i < l_count; i++) {
-				if (l_sibling != l_session) {
+				if (l_sibling != l_session && !l_sibling->nested_parent) {
 					l_sibling_region = l_sibling->callee;
 					GE_scoop_region_wakeup(l_sibling_region);
 				}
@@ -746,7 +816,7 @@ GE_scoop_synchronization* GE_new_scoop_synchronization()
 	GE_scoop_synchronization* l_synchronization;
 
 	l_synchronization = (GE_scoop_synchronization*)GE_calloc(1, sizeof(GE_scoop_synchronization));
-	l_synchronization->wait = '\1';
+	l_synchronization->wait = 1;
 	l_synchronization->mutex = (EIF_MUTEX_TYPE*)GE_mutex_create();
 	l_synchronization->condition_variable = (EIF_COND_TYPE*)GE_condition_variable_create();
 	return l_synchronization;
@@ -765,7 +835,7 @@ void GE_free_scoop_synchronization(GE_scoop_synchronization* a_synchronization)
 /* 
  * New SCOOP call.
  */
-GE_scoop_call* GE_new_scoop_call(GE_scoop_region* a_caller, char a_is_synchronous, void (*a_execute)(GE_context*, GE_scoop_session*, GE_scoop_call*), size_t a_size)
+GE_scoop_call* GE_new_scoop_call(GE_scoop_region* a_caller, uint8_t a_is_synchronous, void (*a_execute)(GE_context*, GE_scoop_session*, GE_scoop_call*), size_t a_size)
 {
 	GE_scoop_call* l_call;
 
@@ -799,6 +869,9 @@ GE_scoop_call* GE_new_scoop_call(GE_scoop_region* a_caller, char a_is_synchronou
  */
 static void GE_free_scoop_call(GE_scoop_call* a_call)
 {
+	if (a_call->session) {
+		GE_free_scoop_session(a_call->session);
+	}
 	GE_free(a_call);
 }
 
@@ -818,10 +891,17 @@ void GE_scoop_session_add_call(GE_scoop_session* a_session, GE_scoop_call* a_cal
 	GE_scoop_call* l_last_call;
 	GE_scoop_region* l_caller = a_call->caller;
 	GE_scoop_region* l_callee = a_session->callee;
-	char l_is_synchronous = a_call->is_synchronous;
+	GE_scoop_session* l_nested_child;
+	uint8_t l_is_synchronous = a_call->is_synchronous;
 	GE_scoop_synchronization* l_synchronization = a_call->synchronization;
 
 	GE_mutex_lock((EIF_POINTER)a_session->mutex);
+	l_nested_child = a_session->nested_child;
+	if (l_nested_child && !a_call->session) {
+		GE_mutex_unlock((EIF_POINTER)a_session->mutex);
+		GE_scoop_session_add_call(l_nested_child, a_call);
+		return;
+	}
 	l_last_call = a_session->last_call;
 	a_session->last_call = a_call;
 	if (l_last_call) {
@@ -896,7 +976,7 @@ void GE_scoop_session_add_sync_call(GE_scoop_region* a_caller, GE_scoop_session*
 	GE_scoop_call* l_call;
 
 	if (!GE_scoop_session_is_synchronized(a_session) && (!a_session->callee->is_passive || !GE_scoop_session_is_running(a_session))) {
-		l_call = GE_new_scoop_call(a_caller, '\1', 0, sizeof(GE_scoop_call));
+		l_call = GE_new_scoop_call(a_caller, 1, 0, sizeof(GE_scoop_call));
 #ifdef GE_DEBUG_MODE
 		l_call->callee_class_name = a_class_name;
 		l_call->callee_feature_name = a_feature_name;
@@ -923,7 +1003,7 @@ void GE_scoop_session_add_running_call(GE_scoop_region* a_caller, GE_scoop_sessi
 	GE_scoop_region* l_callee = a_session->callee;
 
 	GE_mutex_lock((EIF_POINTER)l_callee->mutex);
-	if (a_session->is_running) {
+	if (a_session->is_running || a_session->is_synchronized) {
 		GE_mutex_unlock((EIF_POINTER)l_callee->mutex);
 		GE_mutex_lock((EIF_POINTER)a_synchronization->mutex);
 		a_synchronization->wait = 0;
@@ -932,7 +1012,7 @@ void GE_scoop_session_add_running_call(GE_scoop_region* a_caller, GE_scoop_sessi
 	} else {
 		/* The session is not running yet, so we can add a call at first position. */
 		l_call = GE_new_scoop_call(a_caller, 0, 0, sizeof(GE_scoop_call));
-		l_call->is_synchronous = '\1';
+		l_call->is_synchronous = 1;
 		l_call->synchronization = a_synchronization;
 		GE_mutex_lock((EIF_POINTER)a_session->mutex);
 		l_call->next = a_session->first_call;
@@ -954,6 +1034,49 @@ void GE_scoop_session_add_running_call(GE_scoop_region* a_caller, GE_scoop_sessi
 			GE_mutex_unlock((EIF_POINTER)a_session->mutex);
 			GE_mutex_unlock((EIF_POINTER)l_callee->mutex);
 		}
+	}
+}
+
+/* 
+ * Add a SCOOP call to `a_session' to indicate that `a_session` is waiting
+ * for another session to start running.
+ * Used for multisession synchronization.
+ * Require: `a_session->is_running` is false.
+ * Require: `a_session->is_synchronized` is false.
+ *
+ * To be executed by the thread associated with `a_caller'.
+ * 
+ * Thread-safe.
+ * Protected by:
+ * - `a_session->mutex`.
+ * - `a_session->callee->mutex`.
+ */
+void GE_scoop_session_add_waiting_call(GE_scoop_region* a_caller, GE_scoop_session* a_session, GE_scoop_synchronization* a_synchronization)
+{
+	GE_scoop_call* l_call;
+	GE_scoop_region* l_callee = a_session->callee;
+
+	/* The session is not running yet, so we can add a call at first position. */
+	l_call = GE_new_scoop_call(a_caller, 0, 0, sizeof(GE_scoop_call));
+	l_call->synchronization = a_synchronization;
+	GE_mutex_lock((EIF_POINTER)a_session->mutex);
+	l_call->next = a_session->first_call;
+	a_session->first_call = l_call;
+	if (!a_session->last_call) {
+		a_session->last_call = l_call;
+	}
+	if (!a_session->is_submitted) {
+		/* First call added to `a_session'. */
+		GE_mutex_unlock((EIF_POINTER)a_session->mutex);
+		GE_add_scoop_session(a_session);
+	} else if (l_callee->is_passive) {
+		GE_mutex_unlock((EIF_POINTER)a_session->mutex);
+		GE_mutex_lock(l_callee->mutex);
+		GE_unprotected_scoop_passive_region_wakeup(l_callee);
+		GE_mutex_unlock(l_callee->mutex);
+	} else {
+		GE_condition_variable_broadcast((EIF_POINTER)a_session->condition_variable);
+		GE_mutex_unlock((EIF_POINTER)a_session->mutex);
 	}
 }
 
@@ -1005,14 +1128,14 @@ void GE_scoop_region_impersonate(GE_scoop_region* a_caller, GE_scoop_region* a_c
  * Protected by:
  * - `a_session->callee->mutex`.
  */
-char GE_scoop_session_is_impersonation_allowed(GE_scoop_session* a_session)
+uint8_t GE_scoop_session_is_impersonation_allowed(GE_scoop_session* a_session)
 {
-	char l_result;
+	uint8_t l_result;
 	GE_scoop_region* l_region;
 
 	l_region = a_session->callee;
 	if (GE_scoop_session_is_synchronized(a_session) || l_region->is_passive) {
-		return '\1';
+		return 1;
 	}
 	GE_mutex_lock((EIF_POINTER)l_region->mutex);
 	l_result = l_region->is_impersonation_allowed;
@@ -1028,7 +1151,7 @@ char GE_scoop_session_is_impersonation_allowed(GE_scoop_session* a_session)
  * Protected by:
  * - `a_region->mutex`
  */
-void GE_scoop_region_set_impersonation_allowed(GE_scoop_region* a_region, char a_value)
+void GE_scoop_region_set_impersonation_allowed(GE_scoop_region* a_region, uint8_t a_value)
 {
 	GE_mutex_lock((EIF_POINTER)a_region->mutex);
 	a_region->is_impersonation_allowed = a_value;
@@ -1142,9 +1265,9 @@ void GE_scoop_region_wait_preconditions(GE_scoop_region* a_caller)
  * Protected by:
  * - `a_session->mutex`.
  */
-char GE_scoop_session_was_eiffel_called(GE_scoop_session* a_session)
+uint8_t GE_scoop_session_was_eiffel_called(GE_scoop_session* a_session)
 {
-	char l_result;
+	uint8_t l_result;
 
 	GE_mutex_lock((EIF_POINTER)a_session->mutex);
 	l_result = a_session->was_eiffel_called;
@@ -1159,7 +1282,7 @@ char GE_scoop_session_was_eiffel_called(GE_scoop_session* a_session)
  * Protected by:
  * - `a_session->mutex`.
  */
-void GE_scoop_session_set_eiffel_called(GE_scoop_session* a_session, char a_value)
+void GE_scoop_session_set_eiffel_called(GE_scoop_session* a_session, uint8_t a_value)
 {
 	GE_mutex_lock((EIF_POINTER)a_session->mutex);
 	a_session->was_eiffel_called = a_value;
@@ -1195,8 +1318,8 @@ uint32_t GE_scoop_session_is_open(GE_scoop_session* a_session)
  * Protected by:
  * - `a_session->callee->mutex`.
  */
-char GE_scoop_session_is_running(GE_scoop_session* a_session){
-	char l_result;
+uint8_t GE_scoop_session_is_running(GE_scoop_session* a_session){
+	uint8_t l_result;
 
 	GE_mutex_lock((EIF_POINTER)a_session->callee->mutex);
 	l_result = a_session->is_running;
@@ -1228,15 +1351,56 @@ char GE_scoop_region_has_lock_on(GE_scoop_region* a_caller, GE_scoop_region* a_c
 	return 0;
 }
 
+static void GE_scoop_session_execute(GE_context* a_context, GE_scoop_session* a_session);
+
 /*
  * Execute `a_call'.
  *
  * Thread-safe.
  * Protected by:
  * - `a_call->synchronization->mutex`.
+ * - `a_call->session->callee->mutex`.
  */
 static void GE_scoop_call_execute(GE_context* a_context, GE_scoop_session* a_session, GE_scoop_call* a_call)
 {
+	GE_scoop_session* l_session = a_call->session;
+	if (l_session) {
+		GE_mutex_lock((EIF_POINTER)l_session->callee->mutex);
+		l_session->is_running = 1;
+		GE_mutex_unlock((EIF_POINTER)l_session->callee->mutex);
+		if (l_session->next_sibling_session != l_session) {
+			GE_scoop_session* l_sibling;
+			int l_all_locked = 1;
+			l_sibling = l_session->next_sibling_session;
+			while (l_sibling != l_session) {
+				if (!l_sibling->nested_parent) {
+					l_all_locked = 0;
+					GE_scoop_region_wakeup(l_sibling->callee);
+					break;
+				}
+				l_sibling = l_sibling->next_sibling_session;
+			}
+			if (l_all_locked) {
+				l_sibling = l_session->next_sibling_session;
+				while (l_sibling != l_session) {
+					if (!GE_scoop_session_is_running(l_sibling) && !GE_scoop_session_is_synchronized(l_sibling)) {
+						GE_scoop_region* l_session_caller = 0;
+						GE_scoop_synchronization* l_sync = GE_new_scoop_synchronization();
+#ifdef GE_DEBUG_MODE
+						l_session_caller = l_session->caller;
+#endif
+						GE_scoop_session_add_running_call(l_session_caller, l_sibling, l_sync);
+						GE_scoop_session_add_waiting_call(l_session_caller, l_session, l_sync);
+						break;
+					}
+					l_sibling = l_sibling->next_sibling_session;
+				}
+			}
+		}
+		GE_scoop_session_execute(a_context, l_session);
+		return;
+	}
+
 	GE_scoop_region* l_caller;
 	GE_scoop_region* l_callee;
 	GE_context* l_caller_context;
@@ -1269,7 +1433,7 @@ static void GE_scoop_call_execute(GE_context* a_context, GE_scoop_session* a_ses
 			a_context->last_rescue = &r;
 			if (GE_setjmp(r.jb) != 0) {
 				a_context->last_rescue = &r;
-				GE_scoop_session_set_eiffel_called(a_session, '\1');
+				GE_scoop_session_set_eiffel_called(a_session, 1);
 				if (l_is_synchronous) {
 					/* The exception will be propagated to the caller region. */
 					GE_append_to_exception_trace_buffer(&l_caller_context->last_exception_trace, a_context->last_exception_trace.area);
@@ -1286,7 +1450,7 @@ static void GE_scoop_call_execute(GE_context* a_context, GE_scoop_session* a_ses
 					GE_wipe_out_exception_trace_buffer(&a_context->last_exception_trace);
 					GE_wipe_out_exception_trace_buffer(&a_context->exception_trace_buffer);
 					GE_scoop_region_release_locks(l_caller, l_callee);
-					l_callee->progagate_exception = '\1';
+					l_callee->progagate_exception = 1;
 					if (!l_already_synchronized && l_synchronization) {
 						GE_mutex_lock((EIF_POINTER)l_synchronization->mutex);
 						l_synchronization->wait = 0;
@@ -1294,7 +1458,7 @@ static void GE_scoop_call_execute(GE_context* a_context, GE_scoop_session* a_ses
 						GE_mutex_unlock((EIF_POINTER)l_synchronization->mutex);
 					}
 				} else {
-					l_callee->is_dirty = '\1';
+					l_callee->is_dirty = 1;
 #ifdef GE_SCOOP_EXCEPTIONS_STOP_WHEN_DIRTY
 					a_context->last_rescue = r.previous;
 					GE_jump_to_last_rescue(a_context);
@@ -1328,7 +1492,7 @@ static void GE_scoop_call_execute(GE_context* a_context, GE_scoop_session* a_ses
 			if (l_is_synchronous) {
 				GE_scoop_region_release_locks(l_caller, l_callee);
 			}
-			GE_scoop_session_set_eiffel_called(a_session, '\1');
+			GE_scoop_session_set_eiffel_called(a_session, 1);
 		}
 	}
 	if (l_synchronization) {
@@ -1438,45 +1602,59 @@ static void GE_scoop_session_execute(GE_context* a_context, GE_scoop_session* a_
  * - `mutex` of the returned session to update its `is_open`.
  */
 #ifdef GE_DEBUG_MODE
-GE_scoop_session* GE_scoop_session_open(GE_scoop_region* a_caller, GE_scoop_region* a_callee, GE_scoop_session* a_sibling, GE_debug_variable* a_variable)
+GE_scoop_session* GE_scoop_session_open(GE_scoop_region* a_caller, GE_scoop_region* a_callee, GE_scoop_session* a_previous_locks_last_session, GE_scoop_session* a_sibling, GE_debug_variable* a_variable)
 #else
-GE_scoop_session* GE_scoop_session_open(GE_scoop_region* a_caller, GE_scoop_region* a_callee, GE_scoop_session* a_sibling)
+GE_scoop_session* GE_scoop_session_open(GE_scoop_region* a_caller, GE_scoop_region* a_callee, GE_scoop_session* a_previous_locks_last_session, GE_scoop_session* a_sibling)
 #endif
 {
 	GE_scoop_session* l_session;
-	GE_scoop_session* l_last_session;
-	char l_has_lock = 0;
+	GE_scoop_session* l_parent_session = 0;
+	int l_already_opened = 1;
+	int l_has_lock = 0;
 
 	if (a_callee == a_caller) {
-		l_session = 0;
-	} else {
-		l_session = a_caller->first_locked_session;
-		while (l_session) {
-			if (l_session->callee == a_callee) {
-				GE_mutex_lock((EIF_POINTER)l_session->mutex);
-				l_session->is_open++;
-				GE_mutex_unlock((EIF_POINTER)l_session->mutex);
-				l_has_lock = '\1';
-				break;
-			}
-			l_session = l_session->next_locked_session;
+		return 0;
+	}
+	l_session = a_caller->first_locked_session;
+	while (l_session) {
+		if (l_session == a_previous_locks_last_session) {
+			l_already_opened = 0;
 		}
-		if (!l_has_lock) {
+		if (l_session->callee == a_callee) {
+			l_has_lock = 1;
+			break;
+		}
+		l_session = l_session->next_locked_session;
+	}
+	if (l_has_lock && l_already_opened) {
+		GE_mutex_lock((EIF_POINTER)l_session->mutex);
+		l_session->is_open++;
+		GE_mutex_unlock((EIF_POINTER)l_session->mutex);
+		return l_session;
+	}
+	if (l_has_lock) {
+		l_parent_session = l_session;
+	}
 #ifdef GE_DEBUG_MODE
-			l_session = GE_new_scoop_session(a_caller, a_callee, a_variable);
+	l_session = GE_new_scoop_session(a_caller, a_callee, a_variable);
 #else
-			l_session = GE_new_scoop_session(a_caller, a_callee);
+	l_session = GE_new_scoop_session(a_caller, a_callee);
 #endif
-			l_session->is_open = 1;
-			l_session->next_locked_session = a_caller->first_locked_session;
-			a_caller->first_locked_session = l_session;
-			if (a_sibling) {
-				l_session->next_sibling_session = a_sibling->next_sibling_session;
-				a_sibling->next_sibling_session = l_session;
-			} else {
-				l_session->next_sibling_session = l_session;
-			}
-		}
+	l_session->is_open = 1;
+	if (l_parent_session) {
+		l_session->nested_parent = l_parent_session;
+		GE_mutex_lock((EIF_POINTER)l_parent_session->mutex);
+		l_parent_session->nested_child = l_session;
+		GE_mutex_unlock((EIF_POINTER)l_parent_session->mutex);
+	}
+	l_session->is_synchronized = (l_parent_session && l_parent_session->is_synchronized);
+	l_session->next_locked_session = a_caller->first_locked_session;
+	a_caller->first_locked_session = l_session;
+	if (a_sibling && !l_session->is_synchronized) {
+		l_session->next_sibling_session = a_sibling->next_sibling_session;
+		a_sibling->next_sibling_session = l_session;
+	} else {
+		l_session->next_sibling_session = l_session;
 	}
 	return l_session;
 }	
@@ -1493,14 +1671,15 @@ GE_scoop_session* GE_scoop_session_open(GE_scoop_region* a_caller, GE_scoop_regi
  * Protected by:
  * - `a_session->mutex`.
  */
-void GE_scoop_session_close(GE_scoop_region* a_caller, GE_scoop_session* a_session, char a_no_wait_condition_notification)
+void GE_scoop_session_close(GE_scoop_region* a_caller, GE_scoop_session* a_session, uint8_t a_no_wait_condition_notification)
 {
 	GE_scoop_session* l_locked_session;
 	GE_scoop_session* l_next_session;
 	GE_scoop_session* l_next_pending_session;
 	GE_scoop_region* l_callee = a_session->callee;
-	char l_to_be_freed = 0;
-	char l_mutex_unlocked = 0;
+	GE_scoop_session* l_nested_parent = a_session->nested_parent;
+	int l_to_be_freed = 0;
+	int l_mutex_unlocked = 0;
 
 	GE_mutex_lock((EIF_POINTER)a_session->mutex);
 	if (a_session->is_open) {
@@ -1518,8 +1697,15 @@ void GE_scoop_session_close(GE_scoop_region* a_caller, GE_scoop_session* a_sessi
 				l_locked_session = l_locked_session->next_locked_session;
 			}
 			a_session->next_locked_session = 0;
+			if (l_nested_parent) {
+				GE_mutex_lock((EIF_POINTER)l_nested_parent->mutex);
+				if (l_nested_parent->nested_child == a_session) {
+					l_nested_parent->nested_child = 0;
+				}
+				GE_mutex_unlock((EIF_POINTER)l_nested_parent->mutex);
+			}
 			if (!a_session->is_submitted) {
-				l_to_be_freed = '\1';
+				l_to_be_freed = 1;
 			} else if (l_callee->is_passive) {
 				/* A passive region as no associated processor. Its sessions are synchronously 
 				 * executed by the processor of their callers. 
@@ -1527,8 +1713,8 @@ void GE_scoop_session_close(GE_scoop_region* a_caller, GE_scoop_session* a_sessi
 				 */
 				char l_is_empty = !a_session->first_call;
 				GE_mutex_unlock((EIF_POINTER)a_session->mutex);
-				l_mutex_unlocked = '\1';
-				if (l_is_empty) {
+				l_mutex_unlocked = 1;
+				if (l_is_empty && !l_nested_parent) {
 					GE_remove_scoop_session(a_session);
 				}
 				GE_scoop_passive_region_wakeup(l_callee);
@@ -1560,45 +1746,31 @@ void GE_scoop_session_close(GE_scoop_region* a_caller, GE_scoop_session* a_sessi
  */
 void GE_scoop_region_pass_locks(GE_scoop_region* a_caller, GE_scoop_region* a_callee)
 {
-	GE_scoop_session* l_session;
-	GE_scoop_session* l_caller_session = 0;
+	GE_scoop_session* l_callback_session;
 
 	if (a_callee != a_caller) {
 		a_callee->first_locked_session = a_caller->first_locked_session;
 		a_caller->first_locked_session = 0;
-		l_session = a_callee->first_locked_session;
-		while (l_session) {
-			GE_mutex_lock((EIF_POINTER)l_session->mutex);
-			l_session->is_open++;
-			GE_mutex_unlock((EIF_POINTER)l_session->mutex);
-			if (l_session->callee == a_caller) {
-				l_caller_session = l_session;
-			} else if (l_session->is_synchronized) {
-				l_session->is_synchronized++;
-			}
-			l_session = l_session->next_locked_session;
-		}
-		if (!l_caller_session) {
 #ifdef GE_DEBUG_MODE
-			GE_debug_variable* dC_address;
-			GE_context* l_context = a_caller->context;
-			GE_call* l_call = 0;
-			if (l_context) {
-				l_call = l_context->call;
-			}
-			if (l_call) {
-				GE_debug_variable dC = {"Current", l_call->filename, l_call->line, l_call->column, 0, 0, 0};
-				dC_address = &dC;
-			} else {
-				GE_debug_variable dC = {"Current", "", 0, 0, 0, 0, 0};
-				dC_address = &dC;
-			}
-			l_caller_session = GE_scoop_session_open(a_callee, a_caller, 0, dC_address);
-#else
-			l_caller_session = GE_scoop_session_open(a_callee, a_caller, 0);
-#endif
+		GE_debug_variable* dC_address;
+		GE_context* l_context = a_caller->context;
+		GE_call* l_call = 0;
+		if (l_context) {
+			l_call = l_context->call;
 		}
-		l_caller_session->is_synchronized++;
+		if (l_call) {
+			GE_debug_variable dC = {"Current", l_call->filename, l_call->line, l_call->column, 0, 0, 0};
+			dC_address = &dC;
+		} else {
+			GE_debug_variable dC = {"Current", "", 0, 0, 0, 0, 0};
+			dC_address = &dC;
+		}
+		l_callback_session = GE_scoop_session_open(a_callee, a_caller, a_callee->first_locked_session, 0, dC_address);
+#else
+		l_callback_session = GE_scoop_session_open(a_callee, a_caller, a_callee->first_locked_session, 0);
+#endif
+		l_callback_session->is_callback = 1;
+		l_callback_session->is_synchronized = 1;
 	}
 }
 
@@ -1615,15 +1787,17 @@ void GE_scoop_region_release_locks(GE_scoop_region* a_caller, GE_scoop_region* a
 {
 	GE_scoop_session* l_session;
 	GE_scoop_session* l_next_session;
+	uint8_t l_is_callback;
 
 	if (a_callee != a_caller) {
 		l_session = a_callee->first_locked_session;
 		while (l_session) {
-			if (l_session->is_synchronized) {
-				l_session->is_synchronized--;
-			}
+			l_is_callback = l_session->is_callback;
 			l_next_session = l_session->next_locked_session;
 			GE_scoop_session_close(a_callee, l_session, 0);
+			if (l_is_callback) {
+				break;
+			}
 			l_session = l_next_session;
 		}
 		a_caller->first_locked_session = a_callee->first_locked_session;
@@ -1683,7 +1857,7 @@ GE_NOINLINE static int GE_scoop_processor_run_one_iteration(GE_context* a_contex
 		}
 	}
 	if (l_session) {
-		l_session->is_running = '\1';
+		l_session->is_running = 1;
 		GE_mutex_unlock(l_mutex);
 		GE_scoop_session_execute(a_context, l_session);
 		GE_remove_scoop_session(l_session);
@@ -1767,7 +1941,7 @@ static void GE_unprotected_scoop_passive_region_wakeup(GE_scoop_region* a_region
 			}
 		}
 		if (l_session) {
-			l_session->is_running = '\1';
+			l_session->is_running = 1;
 			GE_mutex_unlock(l_mutex);
 			GE_scoop_session_execute(0, l_session);
 			if (!GE_scoop_session_is_open(l_session)) {

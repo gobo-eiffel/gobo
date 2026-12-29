@@ -25092,6 +25092,16 @@ feature {NONE} -- SCOOP
 				current_file.put_string (c_sr1)
 				print_semicolon_newline
 				print_indentation
+				current_file.put_string (c_ge_scoop_session)
+				current_file.put_character ('*')
+				current_file.put_character (' ')
+				current_file.put_string (c_se2)
+				print_assign_to
+				current_file.put_string (c_sr)
+				current_file.put_string (c_arrow)
+				current_file.put_string (c_first_locked_session)
+				print_semicolon_newline
+				print_indentation
 				print_type_declaration (l_target_type, current_file)
 				current_file.put_character (' ')
 				print_argument_name (formal_argument (1), current_file)
@@ -25109,7 +25119,7 @@ feature {NONE} -- SCOOP
 			print_semicolon_newline
 			l_is_synchronous_call := l_result_type /= Void or l_has_non_separate_reference_actual_argument or l_is_passive_region
 			l_is_asynchronous_call := l_is_creation_call and not l_has_reference_actual_argument and not l_is_passive_region
-			if not l_is_creation_call or else l_is_passive_region then
+			if not l_is_asynchronous_call then
 				print_scoop_session_protection_declaration
 			end
 				-- Print body to `current_file'.
@@ -25141,10 +25151,7 @@ feature {NONE} -- SCOOP
 					current_file.put_string (c_ac)
 					print_comma
 					if l_is_passive_region then
-						current_file.put_character ('%'')
-						current_file.put_character ('\')
 						current_file.put_character ('1')
-						current_file.put_character ('%'')
 					else
 						current_file.put_character ('0')
 					end
@@ -25188,6 +25195,8 @@ feature {NONE} -- SCOOP
 					print_comma
 					current_file.put_string (c_sr1)
 					print_comma
+					current_file.put_string (c_se2)
+					print_comma
 					current_file.put_character ('0')
 					if debug_mode then
 						print_comma
@@ -25202,10 +25211,7 @@ feature {NONE} -- SCOOP
 					current_file.put_string (c_arrow)
 					current_file.put_string (c_is_running)
 					print_assign_to
-					current_file.put_character ('%'')
-					current_file.put_character ('\')
 					current_file.put_character ('1')
-					current_file.put_character ('%'')
 					print_semicolon_newline
 					if l_is_passive_region then
 						print_indentation
@@ -25378,71 +25384,66 @@ feature {NONE} -- SCOOP
 				end
 			end
 			if not l_is_asynchronous_call then
-					-- Synchronous call with no impersonation.
-					-- Always the case for creation procedures (to give them
-					-- a chance to disable impersonation during creation)
-					-- unless we create a passive region.
-				if not l_is_creation_call or else l_is_passive_region then
-					print_indentation
-					current_file.put_string (c_if)
-					current_file.put_character (' ')
-					current_file.put_character ('(')
-					current_file.put_string (c_se)
-					current_file.put_character (')')
-					current_file.put_character (' ')
-					current_file.put_character ('{')
-					current_file.put_new_line
-					indent
-						-- Note: we need to call 'GE_scoop_session_add_sync_call' before
-						-- 'GE_scoop_session_is_impersonation_allowed' because the flag
-						-- `is_impersonation_allowed` may be set by an asynchronous call
-						-- (e.g. the creation procedure) which has not been executed yet.
-					print_indentation
-					current_file.put_string (c_ge_scoop_session_add_sync_call)
-					current_file.put_character ('(')
-					current_file.put_string (c_sr)
+					-- Synchronous call.
+				print_indentation
+				current_file.put_string (c_if)
+				current_file.put_character (' ')
+				current_file.put_character ('(')
+				current_file.put_string (c_se)
+				current_file.put_character (')')
+				current_file.put_character (' ')
+				current_file.put_character ('{')
+				current_file.put_new_line
+				indent
+					-- Note: we need to call 'GE_scoop_session_add_sync_call' before
+					-- 'GE_scoop_session_is_impersonation_allowed' because the flag
+					-- `is_impersonation_allowed` may be set by an asynchronous call
+					-- (e.g. the creation procedure) which has not been executed yet.
+				print_indentation
+				current_file.put_string (c_ge_scoop_session_add_sync_call)
+				current_file.put_character ('(')
+				current_file.put_string (c_sr)
+				print_comma
+				current_file.put_string (c_se)
+				if debug_mode then
+					l_base_class := l_target_type.base_class
 					print_comma
-					current_file.put_string (c_se)
-					if debug_mode then
-						l_base_class := l_target_type.base_class
-						print_comma
-						print_escaped_string (l_base_class.upper_name)
-						print_comma
-						if a_separate_call.name.is_tuple_label then
-							print_escaped_string (a_separate_call.name.lower_name)
-						elseif attached l_base_class.seeded_feature (a_separate_call.name.seed) as l_feature then
-							print_escaped_string (l_feature.lower_name)
-						else
-								-- Internal error: there should be a feature with the seed.
-								-- It has been computed in ET_FEATURE_CHECKER or else an
-								-- error should have already been reported.
-							set_fatal_error
-							error_handler.report_giaac_error (generator, "print_separate_call_declaration", 2, "feature not found.")
-						end
+					print_escaped_string (l_base_class.upper_name)
+					print_comma
+					if a_separate_call.name.is_tuple_label then
+						print_escaped_string (a_separate_call.name.lower_name)
+					elseif attached l_base_class.seeded_feature (a_separate_call.name.seed) as l_feature then
+						print_escaped_string (l_feature.lower_name)
+					else
+							-- Internal error: there should be a feature with the seed.
+							-- It has been computed in ET_FEATURE_CHECKER or else an
+							-- error should have already been reported.
+						set_fatal_error
+						error_handler.report_giaac_error (generator, "print_separate_call_declaration", 2, "feature not found.")
 					end
-					current_file.put_character (')')
-					print_semicolon_newline
-					dedent
-					print_indentation
-					current_file.put_character ('}')
-					current_file.put_new_line
-					print_indentation
-					current_file.put_string (c_if)
-					current_file.put_character (' ')
-					current_file.put_character ('(')
-					current_file.put_string (c_se)
-					print_and_then
-					current_file.put_character ('!')
-					current_file.put_string (c_ge_scoop_session_is_impersonation_allowed)
-					current_file.put_character ('(')
-					current_file.put_string (c_se)
-					current_file.put_character (')')
-					current_file.put_character (')')
-					current_file.put_character (' ')
-					current_file.put_character ('{')
-					current_file.put_new_line
-					indent
 				end
+				current_file.put_character (')')
+				print_semicolon_newline
+				dedent
+				print_indentation
+				current_file.put_character ('}')
+				current_file.put_new_line
+				print_indentation
+				current_file.put_string (c_if)
+				current_file.put_character (' ')
+				current_file.put_character ('(')
+				current_file.put_string (c_se)
+				print_and_then
+				current_file.put_character ('!')
+				current_file.put_string (c_ge_scoop_session_is_impersonation_allowed)
+				current_file.put_character ('(')
+				current_file.put_string (c_se)
+				current_file.put_character (')')
+				current_file.put_character (')')
+				current_file.put_character (' ')
+				current_file.put_character ('{')
+				current_file.put_new_line
+				indent
 				print_indentation
 				current_file.put_string (c_ge_scoop_session_add_call)
 				current_file.put_character ('(')
@@ -25464,253 +25465,241 @@ feature {NONE} -- SCOOP
 					j := j + 1
 				end
 				print_comma
-				current_file.put_character ('%'')
-				current_file.put_character ('\')
 				current_file.put_character ('1')
-				current_file.put_character ('%'')
 				current_file.put_character (')')
 				current_file.put_character (')')
 				print_semicolon_newline
-				if not l_is_creation_call or else l_is_passive_region then
-					dedent
+				dedent
+				print_indentation
+				current_file.put_character ('}')
+				current_file.put_character (' ')
+				current_file.put_string (c_else)
+				current_file.put_character (' ')
+				current_file.put_character ('{')
+				current_file.put_new_line
+				indent
+					-- Synchronous call with impersonation.
+				print_indentation
+				current_file.put_string (c_if)
+				current_file.put_character (' ')
+				current_file.put_character ('(')
+				current_file.put_string (c_se)
+				current_file.put_character (')')
+				current_file.put_character (' ')
+				current_file.put_character ('{')
+				current_file.put_new_line
+				indent
+				print_indentation
+				current_file.put_string (c_ge_scoop_region_pass_locks)
+				current_file.put_character ('(')
+				current_file.put_string (c_sr)
+				print_comma
+				current_file.put_string (c_se)
+				current_file.put_string (c_arrow)
+				current_file.put_string (c_callee)
+				current_file.put_character (')')
+				print_semicolon_newline
+					-- Use impersonation (i.e. the call will be executed by
+					-- the processor of the current region on behalf of the
+					-- processor of the other SCOOP region, pretending
+					-- that it is the processor associated with this other
+					-- SCOOP region).
+				print_indentation
+				current_file.put_string (c_ge_scoop_region_impersonate)
+				current_file.put_character ('(')
+				current_file.put_string (c_sr)
+				print_comma
+				current_file.put_string (c_se)
+				current_file.put_string (c_arrow)
+				current_file.put_string (c_callee)
+				current_file.put_character (')')
+				print_semicolon_newline
+				dedent
+				print_indentation
+				current_file.put_character ('}')
+				current_file.put_new_line
+				print_indentation
+				current_file.put_string (c_ac)
+				current_file.put_string (c_arrow)
+				current_file.put_string (c_last_rescue)
+				print_assign_to
+				current_file.put_character ('&')
+				current_file.put_string (c_rs)
+				print_semicolon_newline
+				print_indentation
+				current_file.put_string (c_if)
+				current_file.put_character (' ')
+				current_file.put_character ('(')
+				current_file.put_string (c_ge_setjmp)
+				current_file.put_character ('(')
+				current_file.put_string (c_rs)
+				current_file.put_character ('.')
+				current_file.put_character ('j')
+				current_file.put_character ('b')
+				current_file.put_character (')')
+				current_file.put_character (' ')
+				current_file.put_character ('!')
+				current_file.put_character ('=')
+				current_file.put_character (' ')
+				current_file.put_character ('0')
+				current_file.put_character (')')
+				current_file.put_character (' ')
+				current_file.put_character ('{')
+				current_file.put_new_line
+				indent
+				print_indentation
+				current_file.put_string (c_ac)
+				current_file.put_string (c_arrow)
+				current_file.put_string (c_last_rescue)
+				print_assign_to
+				current_file.put_character ('&')
+				current_file.put_string (c_rs)
+				print_semicolon_newline
+				print_indentation
+				current_file.put_string (c_if)
+				current_file.put_character (' ')
+				current_file.put_character ('(')
+				current_file.put_string (c_se)
+				current_file.put_character (')')
+				current_file.put_character (' ')
+				current_file.put_character ('{')
+				current_file.put_new_line
+				indent
+				print_indentation
+				current_file.put_string (c_ge_scoop_region_impersonate)
+				current_file.put_character ('(')
+				current_file.put_string (c_se)
+				current_file.put_string (c_arrow)
+				current_file.put_string (c_callee)
+				print_comma
+				current_file.put_string (c_sr)
+				current_file.put_character (')')
+				print_semicolon_newline
+				print_indentation
+				current_file.put_string (c_ge_scoop_region_release_locks)
+				current_file.put_character ('(')
+				current_file.put_string (c_sr)
+				print_comma
+				current_file.put_string (c_se)
+				current_file.put_string (c_arrow)
+				current_file.put_string (c_callee)
+				current_file.put_character (')')
+				print_semicolon_newline
+				print_indentation
+				current_file.put_string (c_ge_scoop_session_set_eiffel_called)
+				current_file.put_character ('(')
+				current_file.put_string (c_se)
+				print_comma
+				current_file.put_character ('1')
+				current_file.put_character (')')
+				print_semicolon_newline
+				if l_is_creation_call then
 					print_indentation
-					current_file.put_character ('}')
-					current_file.put_character (' ')
-					current_file.put_string (c_else)
-					current_file.put_character (' ')
-					current_file.put_character ('{')
-					current_file.put_new_line
-					indent
-						-- Synchronous call with impersonation.
-					print_indentation
-					current_file.put_string (c_if)
-					current_file.put_character (' ')
-					current_file.put_character ('(')
-					current_file.put_string (c_se)
-					current_file.put_character (')')
-					current_file.put_character (' ')
-					current_file.put_character ('{')
-					current_file.put_new_line
-					indent
-					print_indentation
-					current_file.put_string (c_ge_scoop_region_pass_locks)
+					current_file.put_string (c_ge_scoop_session_close)
 					current_file.put_character ('(')
 					current_file.put_string (c_sr)
 					print_comma
 					current_file.put_string (c_se)
-					current_file.put_string (c_arrow)
-					current_file.put_string (c_callee)
-					current_file.put_character (')')
-					print_semicolon_newline
-						-- Use impersonation (i.e. the call will be executed by
-						-- the processor of the current region on behalf of the
-						-- processor of the other SCOOP region, pretending
-						-- that it is the processor associated with this other
-						-- SCOOP region).
-					print_indentation
-					current_file.put_string (c_ge_scoop_region_impersonate)
-					current_file.put_character ('(')
-					current_file.put_string (c_sr)
 					print_comma
-					current_file.put_string (c_se)
-					current_file.put_string (c_arrow)
-					current_file.put_string (c_callee)
-					current_file.put_character (')')
-					print_semicolon_newline
-					dedent
-					print_indentation
-					current_file.put_character ('}')
-					current_file.put_new_line
-					print_indentation
-					current_file.put_string (c_ac)
-					current_file.put_string (c_arrow)
-					current_file.put_string (c_last_rescue)
-					print_assign_to
-					current_file.put_character ('&')
-					current_file.put_string (c_rs)
-					print_semicolon_newline
-					print_indentation
-					current_file.put_string (c_if)
-					current_file.put_character (' ')
-					current_file.put_character ('(')
-					current_file.put_string (c_ge_setjmp)
-					current_file.put_character ('(')
-					current_file.put_string (c_rs)
-					current_file.put_character ('.')
-					current_file.put_character ('j')
-					current_file.put_character ('b')
-					current_file.put_character (')')
-					current_file.put_character (' ')
-					current_file.put_character ('!')
-					current_file.put_character ('=')
-					current_file.put_character (' ')
 					current_file.put_character ('0')
 					current_file.put_character (')')
-					current_file.put_character (' ')
-					current_file.put_character ('{')
-					current_file.put_new_line
-					indent
-					print_indentation
-					current_file.put_string (c_ac)
-					current_file.put_string (c_arrow)
-					current_file.put_string (c_last_rescue)
-					print_assign_to
-					current_file.put_character ('&')
-					current_file.put_string (c_rs)
 					print_semicolon_newline
-					print_indentation
-					current_file.put_string (c_if)
-					current_file.put_character (' ')
-					current_file.put_character ('(')
-					current_file.put_string (c_se)
-					current_file.put_character (')')
-					current_file.put_character (' ')
-					current_file.put_character ('{')
-					current_file.put_new_line
-					indent
-					print_indentation
-					current_file.put_string (c_ge_scoop_region_impersonate)
-					current_file.put_character ('(')
-					current_file.put_string (c_se)
-					current_file.put_string (c_arrow)
-					current_file.put_string (c_callee)
-					print_comma
-					current_file.put_string (c_sr)
-					current_file.put_character (')')
-					print_semicolon_newline
-					print_indentation
-					current_file.put_string (c_ge_scoop_region_release_locks)
-					current_file.put_character ('(')
-					current_file.put_string (c_sr)
-					print_comma
-					current_file.put_string (c_se)
-					current_file.put_string (c_arrow)
-					current_file.put_string (c_callee)
-					current_file.put_character (')')
-					print_semicolon_newline
-					print_indentation
-					current_file.put_string (c_ge_scoop_session_set_eiffel_called)
-					current_file.put_character ('(')
-					current_file.put_string (c_se)
-					print_comma
-					current_file.put_character ('%'')
-					current_file.put_character ('\')
-					current_file.put_character ('1')
-					current_file.put_character ('%'')
-					current_file.put_character (')')
-					print_semicolon_newline
-					if l_is_creation_call then
-						check is_passive: l_is_passive_region end
-						print_indentation
-						current_file.put_string (c_ge_scoop_session_close)
-						current_file.put_character ('(')
-						current_file.put_string (c_sr)
-						print_comma
-						current_file.put_string (c_se)
-						print_comma
-						current_file.put_character ('0')
-						current_file.put_character (')')
-						print_semicolon_newline
-					end
-					dedent
-					print_indentation
-					current_file.put_character ('}')
-					current_file.put_new_line
-					print_unprotect_scoop_sessions
-					print_indentation
-					current_file.put_string (c_ge_jump_to_last_rescue)
-					current_file.put_character ('(')
-					current_file.put_string (c_ac)
-					current_file.put_character (')')
-					print_semicolon_newline
-					dedent
-					print_indentation
-					current_file.put_character ('}')
-					current_file.put_new_line
-					separate_call_arguments.wipe_out
-					if nb_args > 0 then
-						l_separate_call_arguments := separate_call_arguments
-						if l_separate_call_arguments.capacity < nb_args then
-							l_separate_call_arguments.resize (nb_args)
-						end
-						from j := nb_operands until j < 2 loop
-							l_separate_call_arguments.put_first (formal_argument (j))
-							j := j - 1
-						end
-					end
-						-- No inlining here.
-					l_old_max_nested_inlining_count := max_nested_inlining_count
-					max_nested_inlining_count := 0
-					if l_result_type /= Void then
-						print_indentation
-						print_result_name (current_file)
-						print_assign_to
-						separate_call_expression.set_target (formal_argument (1))
-						separate_call_expression.set_name (a_separate_call.name)
-						separate_call_expression.set_arguments (l_separate_call_arguments)
-						separate_call_expression.set_index (l_index)
-						print_qualified_call_expression (separate_call_expression)
-						print_semicolon_newline
-					else
-						separate_call_instruction.set_target (formal_argument (1))
-						separate_call_instruction.set_name (a_separate_call.name)
-						separate_call_instruction.set_arguments (l_separate_call_arguments)
-						l_old_in_separate_creation_call := in_separate_creation_call
-						in_separate_creation_call := l_is_creation_call
-						if l_is_creation_call then
-							print_attributes_initialization (separate_call_instruction.target, l_target_type, False)
-						end
-						print_qualified_call_instruction (separate_call_instruction)
-						in_separate_creation_call := l_old_in_separate_creation_call
-					end
-					max_nested_inlining_count := l_old_max_nested_inlining_count
-					print_unprotect_scoop_sessions
-					print_indentation
-					current_file.put_string (c_if)
-					current_file.put_character (' ')
-					current_file.put_character ('(')
-					current_file.put_string (c_se)
-					current_file.put_character (')')
-					current_file.put_character (' ')
-					current_file.put_character ('{')
-					current_file.put_new_line
-					indent
-					print_indentation
-					current_file.put_string (c_ge_scoop_region_impersonate)
-					current_file.put_character ('(')
-					current_file.put_string (c_se)
-					current_file.put_string (c_arrow)
-					current_file.put_string (c_callee)
-					print_comma
-					current_file.put_string (c_sr)
-					current_file.put_character (')')
-					print_semicolon_newline
-					print_indentation
-					current_file.put_string (c_ge_scoop_region_release_locks)
-					current_file.put_character ('(')
-					current_file.put_string (c_sr)
-					print_comma
-					current_file.put_string (c_se)
-					current_file.put_string (c_arrow)
-					current_file.put_string (c_callee)
-					current_file.put_character (')')
-					print_semicolon_newline
-					print_indentation
-					current_file.put_string (c_ge_scoop_session_set_eiffel_called)
-					current_file.put_character ('(')
-					current_file.put_string (c_se)
-					print_comma
-					current_file.put_character ('%'')
-					current_file.put_character ('\')
-					current_file.put_character ('1')
-					current_file.put_character ('%'')
-					current_file.put_character (')')
-					print_semicolon_newline
-					dedent
-					print_indentation
-					current_file.put_character ('}')
-					current_file.put_new_line
 				end
+				dedent
+				print_indentation
+				current_file.put_character ('}')
+				current_file.put_new_line
+				print_unprotect_scoop_sessions
+				print_indentation
+				current_file.put_string (c_ge_jump_to_last_rescue)
+				current_file.put_character ('(')
+				current_file.put_string (c_ac)
+				current_file.put_character (')')
+				print_semicolon_newline
+				dedent
+				print_indentation
+				current_file.put_character ('}')
+				current_file.put_new_line
+				separate_call_arguments.wipe_out
+				if nb_args > 0 then
+					l_separate_call_arguments := separate_call_arguments
+					if l_separate_call_arguments.capacity < nb_args then
+						l_separate_call_arguments.resize (nb_args)
+					end
+					from j := nb_operands until j < 2 loop
+						l_separate_call_arguments.put_first (formal_argument (j))
+						j := j - 1
+					end
+				end
+					-- No inlining here.
+				l_old_max_nested_inlining_count := max_nested_inlining_count
+				max_nested_inlining_count := 0
+				if l_result_type /= Void then
+					print_indentation
+					print_result_name (current_file)
+					print_assign_to
+					separate_call_expression.set_target (formal_argument (1))
+					separate_call_expression.set_name (a_separate_call.name)
+					separate_call_expression.set_arguments (l_separate_call_arguments)
+					separate_call_expression.set_index (l_index)
+					print_qualified_call_expression (separate_call_expression)
+					print_semicolon_newline
+				else
+					separate_call_instruction.set_target (formal_argument (1))
+					separate_call_instruction.set_name (a_separate_call.name)
+					separate_call_instruction.set_arguments (l_separate_call_arguments)
+					l_old_in_separate_creation_call := in_separate_creation_call
+					in_separate_creation_call := l_is_creation_call
+					if l_is_creation_call then
+						print_attributes_initialization (separate_call_instruction.target, l_target_type, False)
+					end
+					print_qualified_call_instruction (separate_call_instruction)
+					in_separate_creation_call := l_old_in_separate_creation_call
+				end
+				max_nested_inlining_count := l_old_max_nested_inlining_count
+				print_unprotect_scoop_sessions
+				print_indentation
+				current_file.put_string (c_if)
+				current_file.put_character (' ')
+				current_file.put_character ('(')
+				current_file.put_string (c_se)
+				current_file.put_character (')')
+				current_file.put_character (' ')
+				current_file.put_character ('{')
+				current_file.put_new_line
+				indent
+				print_indentation
+				current_file.put_string (c_ge_scoop_region_impersonate)
+				current_file.put_character ('(')
+				current_file.put_string (c_se)
+				current_file.put_string (c_arrow)
+				current_file.put_string (c_callee)
+				print_comma
+				current_file.put_string (c_sr)
+				current_file.put_character (')')
+				print_semicolon_newline
+				print_indentation
+				current_file.put_string (c_ge_scoop_region_release_locks)
+				current_file.put_character ('(')
+				current_file.put_string (c_sr)
+				print_comma
+				current_file.put_string (c_se)
+				current_file.put_string (c_arrow)
+				current_file.put_string (c_callee)
+				current_file.put_character (')')
+				print_semicolon_newline
+				print_indentation
+				current_file.put_string (c_ge_scoop_session_set_eiffel_called)
+				current_file.put_character ('(')
+				current_file.put_string (c_se)
+				print_comma
+				current_file.put_character ('1')
+				current_file.put_character (')')
+				print_semicolon_newline
+				dedent
+				print_indentation
+				current_file.put_character ('}')
+				current_file.put_new_line
 				if not l_is_asynchronous_call then
 					if not l_is_synchronous_call then
 						dedent
@@ -25718,12 +25707,10 @@ feature {NONE} -- SCOOP
 						current_file.put_character ('}')
 						current_file.put_new_line
 					end
-					if not l_is_creation_call or else l_is_passive_region then
-						dedent
-						print_indentation
-						current_file.put_character ('}')
-						current_file.put_new_line
-					end
+					dedent
+					print_indentation
+					current_file.put_character ('}')
+					current_file.put_new_line
 				end
 			end
 			if l_result_type /= Void then
@@ -26166,14 +26153,14 @@ feature {NONE} -- SCOOP
 			end
 			header_file.put_character (',')
 			header_file.put_character (' ')
-			header_file.put_string (c_char)
+			header_file.put_string (c_uint8_t)
 			header_file.put_character (' ')
 			header_file.put_string ("a_is_synchronous")
 			header_file.put_character (')')
 			header_file.put_character (';')
 			header_file.put_new_line
 			print_comma
-			current_file.put_string (c_char)
+			current_file.put_string (c_uint8_t)
 			current_file.put_character (' ')
 			current_file.put_string ("a_is_synchronous")
 			current_file.put_character (')')
@@ -26351,10 +26338,13 @@ feature {NONE} -- SCOOP
 			header_file.put_string ("GE_scoop_region* volatile caller;")
 			header_file.put_new_line
 			header_file.put_character ('%T')
-			header_file.put_string ("char volatile is_synchronous;")
+			header_file.put_string ("uint8_t volatile is_synchronous;")
 			header_file.put_new_line
 			header_file.put_character ('%T')
 			header_file.put_string ("GE_scoop_synchronization* volatile synchronization;")
+			header_file.put_new_line
+			header_file.put_character ('%T')
+			header_file.put_string ("GE_scoop_session* volatile session;")
 			header_file.put_new_line
 			header_file.put_character ('%T')
 			header_file.put_string ("void (*volatile execute)(GE_context*, GE_scoop_session*, GE_scoop_call*);")
@@ -26492,13 +26482,6 @@ feature {NONE} -- SCOOP
 							print_assign_to
 							current_file.put_character ('0')
 							print_semicolon_newline
-							print_indentation
-							current_file.put_string (c_uint32_t)
-							current_file.put_character (' ')
-							print_separate_argument_session_is_open_name (l_name, current_file)
-							print_assign_to
-							current_file.put_character ('2')
-							print_semicolon_newline
 						end
 						i := i + 1
 					end
@@ -26528,23 +26511,13 @@ feature {NONE} -- SCOOP
 					print_assign_to
 					current_file.put_character ('0')
 					print_semicolon_newline
-					if nb > 1 then
-						print_indentation
-						current_file.put_string (c_uint32_t)
-						current_file.put_character (' ')
-						print_separate_argument_session_is_open_name (l_name, current_file)
-						print_assign_to
-						current_file.put_character ('2')
-						print_semicolon_newline
-					end
 					i := i + 1
 				end
 			end
 		end
 
 	print_scoop_multisession_declaration
-			-- Print declaration of SCOOP session pointing to the previous open
-			-- session in case of multisession.
+			-- Print declaration of SCOOP data in case of multisession.
 		require
 			use_scoop: use_scoop
 		do
@@ -26557,9 +26530,52 @@ feature {NONE} -- SCOOP
 			current_file.put_character ('0')
 			print_semicolon_newline
 			print_indentation
-			current_file.put_string (c_char)
+			current_file.put_string (c_ge_scoop_session)
+			current_file.put_character ('*')
 			current_file.put_character (' ')
-			current_file.put_string (c_se_had_lock)
+			current_file.put_string (c_se1)
+			print_assign_to
+			current_file.put_character ('0')
+			print_semicolon_newline
+			print_indentation
+			current_file.put_string (c_ge_scoop_session)
+			current_file.put_character ('*')
+			current_file.put_character (' ')
+			current_file.put_string (c_se2)
+			print_assign_to
+			current_file.put_character ('0')
+			print_semicolon_newline
+			print_indentation
+			current_file.put_string (c_uint8_t)
+			current_file.put_character (' ')
+			current_file.put_string (c_se_current)
+			print_assign_to
+			current_file.put_character ('0')
+			print_semicolon_newline
+		end
+
+	print_scoop_multisession_cleanup
+			-- Print cleanup of SCOOP data in case of multisession.
+		require
+			use_scoop: use_scoop
+		do
+			print_indentation
+			current_file.put_string (c_se0)
+			print_assign_to
+			current_file.put_character ('0')
+			print_semicolon_newline
+			print_indentation
+			current_file.put_string (c_se1)
+			print_assign_to
+			current_file.put_character ('0')
+			print_semicolon_newline
+			print_indentation
+			current_file.put_string (c_se2)
+			print_assign_to
+			current_file.put_character ('0')
+			print_semicolon_newline
+			print_indentation
+			current_file.put_string (c_se_current)
 			print_assign_to
 			current_file.put_character ('0')
 			print_semicolon_newline
@@ -26631,61 +26647,27 @@ feature {NONE} -- SCOOP
 					end
 					i := i + 1
 				end
-				if l_separate_formal_arguments_count > 1 then
+				if l_separate_formal_arguments_count > 0 then
 					print_indentation
-					current_file.put_string (c_se_had_lock)
+					current_file.put_string (c_se2)
 					print_assign_to
-					current_file.put_character ('0')
-					print_semicolon_newline
-				end
-				from i := 1 until i > nb loop
-					l_argument := l_arguments.formal_argument (i)
-					l_name := l_argument.name
-					l_argument_type := dynamic_type_set (l_name).static_type
-					if l_argument_type.is_separate then
-						print_open_separate_argument_scoop_session (l_name, l_argument_type.primary_type, l_separate_formal_arguments_count > 1, a_feature, Void)
-					end
-					i := i + 1
-				end
-				if l_separate_formal_arguments_count > 1 then
-					print_indentation
-					current_file.put_string (c_if)
-					current_file.put_character (' ')
-					current_file.put_character ('(')
-					current_file.put_string (c_se_had_lock)
-					print_and_then
-					current_file.put_string (c_se0)
-					current_file.put_character (')')
-					current_file.put_character (' ')
-					current_file.put_character ('{')
-					current_file.put_new_line
-					indent
-					print_indentation
-					current_file.put_string (c_char)
-					current_file.put_character (' ')
-					current_file.put_string (c_se_wait)
-					print_assign_to
-					current_file.put_character ('0')
+					current_file.put_string (c_sr)
+					current_file.put_string (c_arrow)
+					current_file.put_string (c_first_locked_session)
 					print_semicolon_newline
 					from i := 1 until i > nb loop
 						l_argument := l_arguments.formal_argument (i)
 						l_name := l_argument.name
 						l_argument_type := dynamic_type_set (l_name).static_type
 						if l_argument_type.is_separate then
-							print_synchronize_separate_argument_scoop_session (l_name, a_feature, Void)
+							print_open_separate_argument_scoop_session (l_name, l_argument_type.primary_type, l_separate_formal_arguments_count > 1, a_feature, Void)
 						end
 						i := i + 1
 					end
-					print_synchronize_current_thread_scoop_session
-					dedent
-					print_indentation
-					current_file.put_character ('}')
-					current_file.put_new_line
-					print_indentation
-					current_file.put_string (c_se0)
-					print_assign_to
-					current_file.put_character ('0')
-					print_semicolon_newline
+					if l_separate_formal_arguments_count > 1 then
+						print_synchronize_current_thread_scoop_session
+						print_scoop_multisession_cleanup
+					end
 				end
 			end
 		end
@@ -26708,7 +26690,7 @@ feature {NONE} -- SCOOP
 					l_name := l_argument.name
 					l_argument_type := dynamic_type_set (l_name).static_type
 					if l_argument_type.is_separate then
-						print_close_separate_argument_scoop_session (l_name, False, a_in_wait_condition)
+						print_close_separate_argument_scoop_session (l_name, a_in_wait_condition)
 					end
 					i := i + 1
 				end
@@ -26728,15 +26710,15 @@ feature {NONE} -- SCOOP
 			l_dynamic_type_set: ET_DYNAMIC_TYPE_SET
 			l_dynamic_primary_type: ET_DYNAMIC_PRIMARY_TYPE
 		do
+			print_indentation
+			current_file.put_string (c_se2)
+			print_assign_to
+			current_file.put_string (c_sr)
+			current_file.put_string (c_arrow)
+			current_file.put_string (c_first_locked_session)
+			print_semicolon_newline
 			l_arguments := a_instruction.arguments
 			nb := l_arguments.count
-			if nb > 1 then
-				print_indentation
-				current_file.put_string (c_se_had_lock)
-				print_assign_to
-				current_file.put_character ('0')
-				print_semicolon_newline
-			end
 			from i := 1 until i > nb loop
 				l_argument := l_arguments.argument (i)
 				l_name := l_argument.name
@@ -26746,41 +26728,8 @@ feature {NONE} -- SCOOP
 				i := i + 1
 			end
 			if nb > 1 then
-				print_indentation
-				current_file.put_string (c_if)
-				current_file.put_character (' ')
-				current_file.put_character ('(')
-				current_file.put_string (c_se_had_lock)
-				print_and_then
-				current_file.put_string (c_se0)
-				current_file.put_character (')')
-				current_file.put_character (' ')
-				current_file.put_character ('{')
-				current_file.put_new_line
-				indent
-				print_indentation
-				current_file.put_string (c_char)
-				current_file.put_character (' ')
-				current_file.put_string (c_se_wait)
-				print_assign_to
-				current_file.put_character ('0')
-				print_semicolon_newline
-				from i := 1 until i > nb loop
-					l_argument := l_arguments.argument (i)
-					l_name := l_argument.name
-					print_synchronize_separate_argument_scoop_session (l_name, Void, a_instruction)
-					i := i + 1
-				end
 				print_synchronize_current_thread_scoop_session
-				dedent
-				print_indentation
-				current_file.put_character ('}')
-				current_file.put_new_line
-				print_indentation
-				current_file.put_string (c_se0)
-				print_assign_to
-				current_file.put_character ('0')
-				print_semicolon_newline
+				print_scoop_multisession_cleanup
 			end
 		end
 
@@ -26800,7 +26749,7 @@ feature {NONE} -- SCOOP
 			from i := 1 until i > nb loop
 				l_argument := l_arguments.argument (i)
 				l_name := l_argument.name
-				print_close_separate_argument_scoop_session (l_name, True, a_in_wait_condition)
+				print_close_separate_argument_scoop_session (l_name, a_in_wait_condition)
 				i := i + 1
 			end
 		end
@@ -26819,9 +26768,6 @@ feature {NONE} -- SCOOP
 			a_name_inline_argument: a_name.is_inline_separate_argument implies a_instruction /= Void
 			a_type_not_void: a_type /= Void
 			use_scoop: use_scoop
-		local
-			i, nb: INTEGER
-			l_other_name: ET_IDENTIFIER
 		do
 			print_indentation
 			current_file.put_string (c_if)
@@ -26844,6 +26790,8 @@ feature {NONE} -- SCOOP
 			print_comma
 			print_attribute_region_access (a_name, a_type, False)
 			print_comma
+			current_file.put_string (c_se2)
+			print_comma
 			current_file.put_string (c_se0)
 			if debug_mode then
 				print_comma
@@ -26860,18 +26808,20 @@ feature {NONE} -- SCOOP
 				current_file.put_character ('(')
 				current_file.put_character ('!')
 				print_separate_argument_session_name (a_name, current_file)
+				print_or_else
+				current_file.put_string (c_ge_scoop_session_is_synchronized)
+				current_file.put_character ('(')
+				print_separate_argument_session_name (a_name, current_file)
+				current_file.put_character (')')
 				current_file.put_character (')')
 				current_file.put_character (' ')
 				current_file.put_character ('{')
 				current_file.put_new_line
 				indent
 				print_indentation
-				current_file.put_string (c_se_had_lock)
+				current_file.put_string (c_se_current)
 				print_assign_to
-				current_file.put_character ('%'')
-				current_file.put_character ('\')
 				current_file.put_character ('1')
-				current_file.put_character ('%'')
 				print_semicolon_newline
 				dedent
 				print_indentation
@@ -26883,20 +26833,21 @@ feature {NONE} -- SCOOP
 				current_file.put_new_line
 				indent
 				print_indentation
-				current_file.put_string (c_uint32_t)
-				current_file.put_character (' ')
-				current_file.put_string (c_se_is_open)
+				current_file.put_string (c_se1)
 				print_assign_to
-				current_file.put_string (c_ge_scoop_session_is_open)
-				current_file.put_character ('(')
 				print_separate_argument_session_name (a_name, current_file)
-				current_file.put_character (')')
 				print_semicolon_newline
 				print_indentation
 				current_file.put_string (c_if)
 				current_file.put_character (' ')
 				current_file.put_character ('(')
-				current_file.put_string (c_se_is_open)
+				current_file.put_character ('!')
+				current_file.put_string (c_se0)
+				print_and_then
+				current_file.put_string (c_ge_scoop_session_is_open)
+				current_file.put_character ('(')
+				print_separate_argument_session_name (a_name, current_file)
+				current_file.put_character (')')
 				print_equal_to
 				current_file.put_character ('1')
 				current_file.put_character (')')
@@ -26912,188 +26863,7 @@ feature {NONE} -- SCOOP
 				dedent
 				print_indentation
 				current_file.put_character ('}')
-				current_file.put_character (' ')
-				current_file.put_string (c_else)
-				current_file.put_character (' ')
-				current_file.put_character ('{')
 				current_file.put_new_line
-				indent
-				if a_feature /= Void and then attached a_feature.arguments as l_arguments then
-					nb := l_arguments.count
-					from i := 1 until i > nb loop
-						l_other_name := l_arguments.formal_argument (i).name
-						if l_other_name.seed >= a_name.seed then
-							i := nb + 1 -- Jump out of the loop
-						elseif dynamic_type_set (l_other_name).static_type.is_separate then
-							print_indentation
-							current_file.put_string (c_if)
-							current_file.put_character (' ')
-							current_file.put_character ('(')
-							print_separate_argument_session_name (a_name, current_file)
-							print_equal_to
-							print_separate_argument_session_name (l_other_name, current_file)
-							current_file.put_character (')')
-							current_file.put_character (' ')
-							current_file.put_string (c_se_is_open)
-							current_file.put_character ('-')
-							current_file.put_character ('-')
-							print_semicolon_newline
-						end
-						i := i + 1
-					end
-				elseif a_instruction /= Void and then attached a_instruction.arguments as l_arguments then
-					nb := l_arguments.count
-					from i := 1 until i > nb loop
-						l_other_name := l_arguments.argument (i).name
-						if l_other_name.seed >= a_name.seed then
-							i := nb + 1 -- Jump out of the loop
-						else
-							print_indentation
-							current_file.put_string (c_if)
-							current_file.put_character (' ')
-							current_file.put_character ('(')
-							print_separate_argument_session_name (a_name, current_file)
-							print_equal_to
-							print_separate_argument_session_name (l_other_name, current_file)
-							current_file.put_character (')')
-							current_file.put_character (' ')
-							current_file.put_string (c_se_is_open)
-							current_file.put_character ('-')
-							current_file.put_character ('-')
-							print_semicolon_newline
-						end
-						i := i + 1
-					end
-				end
-				print_indentation
-				current_file.put_string (c_if)
-				current_file.put_character (' ')
-				current_file.put_character ('(')
-				current_file.put_string (c_se_is_open)
-				print_greater_than
-				current_file.put_character ('1')
-				current_file.put_character (')')
-				current_file.put_character (' ')
-				current_file.put_character ('{')
-				current_file.put_new_line
-				indent
-				print_indentation
-				current_file.put_string (c_se_had_lock)
-				print_assign_to
-				current_file.put_character ('%'')
-				current_file.put_character ('\')
-				current_file.put_character ('1')
-				current_file.put_character ('%'')
-				print_semicolon_newline
-				if a_is_multisession then
-						-- Make sure that sessions which were already locked
-						-- are running (so that we can later synchronize them
-						-- with sessions which had not been locked yet).
-					print_indentation
-					current_file.put_string (c_if)
-					current_file.put_character (' ')
-					current_file.put_character ('(')
-					-- current_file.put_character ('!')
-					-- current_file.put_string (c_ge_scoop_session_is_running)
-					-- current_file.put_character ('(')
-					-- print_separate_argument_session_name (a_name, current_file)
-					-- current_file.put_character (')')
-current_file.put_character ('0')
-					current_file.put_character (')')
-					current_file.put_character (' ')
-					current_file.put_character ('{')
-					current_file.put_new_line
-					indent
-					print_indentation
-					current_file.put_string (c_ge_scoop_synchronization)
-					current_file.put_character ('*')
-					current_file.put_character (' ')
-					current_file.put_string (c_se_sync)
-					print_semicolon_newline
-					print_indentation
-					current_file.put_string (c_se_sync)
-					print_assign_to
-					current_file.put_string (c_ge_new_scoop_synchronization)
-					current_file.put_character ('(')
-					current_file.put_character (')')
-					print_semicolon_newline
-					print_indentation
-					current_file.put_string (c_ge_scoop_session_add_running_call)
-					current_file.put_character ('(')
-					current_file.put_string (c_sr)
-					print_comma
-					print_separate_argument_session_name (a_name, current_file)
-					print_comma
-					current_file.put_string (c_se_sync)
-					current_file.put_character (')')
-					print_semicolon_newline
-					print_indentation
-					current_file.put_string (c_ge_mutex_lock)
-					current_file.put_character ('(')
-					current_file.put_character ('(')
-					current_file.put_string (c_eif_pointer)
-					current_file.put_character (')')
-					current_file.put_string (c_se_sync)
-					current_file.put_string (c_arrow)
-					current_file.put_string (c_mutex)
-					current_file.put_character (')')
-					print_semicolon_newline
-					print_indentation
-					current_file.put_string (c_while)
-					current_file.put_character (' ')
-					current_file.put_character ('(')
-					current_file.put_string (c_se_sync)
-					current_file.put_string (c_arrow)
-					current_file.put_string (c_wait)
-					current_file.put_character (')')
-					current_file.put_character (' ')
-					current_file.put_character ('{')
-					current_file.put_new_line
-					indent
-					print_indentation
-					current_file.put_string (c_ge_condition_variable_wait)
-					current_file.put_character ('(')
-					current_file.put_character ('(')
-					current_file.put_string (c_eif_pointer)
-					current_file.put_character (')')
-					current_file.put_string (c_se_sync)
-					current_file.put_string (c_arrow)
-					current_file.put_string (c_condition_variable)
-					print_comma
-					current_file.put_character ('(')
-					current_file.put_string (c_eif_pointer)
-					current_file.put_character (')')
-					current_file.put_string (c_se_sync)
-					current_file.put_string (c_arrow)
-					current_file.put_string (c_mutex)
-					current_file.put_character (')')
-					print_semicolon_newline
-					dedent
-					print_indentation
-					current_file.put_character ('}')
-					current_file.put_new_line
-					print_indentation
-					current_file.put_string (c_ge_mutex_unlock)
-					current_file.put_character ('(')
-					current_file.put_character ('(')
-					current_file.put_string (c_eif_pointer)
-					current_file.put_character (')')
-					current_file.put_string (c_se_sync)
-					current_file.put_string (c_arrow)
-					current_file.put_string (c_mutex)
-					current_file.put_character (')')
-					print_semicolon_newline
-					print_indentation
-					current_file.put_string (c_ge_free_scoop_synchronization)
-					current_file.put_character ('(')
-					current_file.put_string (c_se_sync)
-					current_file.put_character (')')
-					print_semicolon_newline
-					dedent
-					print_indentation
-					current_file.put_character ('}')
-					current_file.put_new_line
-				end
 				dedent
 				print_indentation
 				current_file.put_character ('}')
@@ -27102,159 +26872,7 @@ current_file.put_character ('0')
 				print_indentation
 				current_file.put_character ('}')
 				current_file.put_new_line
-				if a_feature /= Void or a_is_multisession then
-					print_indentation
-					print_separate_argument_session_is_open_name (a_name, current_file)
-					print_assign_to
-					current_file.put_string (c_se_is_open)
-					print_semicolon_newline
-				end
-				dedent
-				print_indentation
-				current_file.put_character ('}')
-				current_file.put_new_line
-				dedent
-				print_indentation
-				current_file.put_character ('}')
-				current_file.put_new_line
-			elseif a_feature /= Void then
-				print_indentation
-				current_file.put_string (c_if)
-				current_file.put_character (' ')
-				current_file.put_character ('(')
-				print_separate_argument_session_name (a_name, current_file)
-				current_file.put_character (')')
-				current_file.put_character (' ')
-				print_separate_argument_session_is_open_name (a_name, current_file)
-				print_assign_to
-				current_file.put_string (c_ge_scoop_session_is_open)
-				current_file.put_character ('(')
-				print_separate_argument_session_name (a_name, current_file)
-				current_file.put_character (')')
-				print_semicolon_newline
 			end
-		end
-
-	print_synchronize_separate_argument_scoop_session (a_name: ET_IDENTIFIER;
-		a_feature: detachable ET_FEATURE_CLOSURE; a_instruction: detachable ET_INLINE_SEPARATE_INSTRUCTION)
-			-- Print code to synchronize SCOOP session of separate argument `a_name`, which is either
-			-- a formal argument of `a_feature` or an inline separate argument of `a_instruction`, 
-			-- when there are several separate arguments in `a_feature` or `a_instruction`.
-		require
-			a_name_not_void: a_name /= Void
-			a_name_separate_argument: a_name.is_argument or a_name.is_inline_separate_argument
-			a_name_formal_argument: a_name.is_argument implies a_feature /= Void
-			a_name_inline_argument: a_name.is_inline_separate_argument implies a_instruction /= Void
-			use_scoop: use_scoop
-		do
-			print_indentation
-			current_file.put_string (c_if)
-			current_file.put_character (' ')
-			current_file.put_character ('(')
-			print_separate_argument_session_is_open_name (a_name, current_file)
-			print_greater_than
-			current_file.put_character ('1')
-			current_file.put_character (')')
-			current_file.put_character (' ')
-			current_file.put_character ('{')
-			current_file.put_new_line
-			indent
-			print_indentation
-			current_file.put_string (c_if)
-			current_file.put_character (' ')
-			current_file.put_character ('(')
-			print_separate_argument_session_name (a_name, current_file)
-			current_file.put_character (')')
-			current_file.put_character (' ')
-			current_file.put_character ('{')
-			current_file.put_new_line
-			indent
-			print_indentation
-			current_file.put_string (c_ge_scoop_synchronization)
-			current_file.put_character ('*')
-			current_file.put_character (' ')
-			current_file.put_string (c_se_sync)
-			print_semicolon_newline
-			print_indentation
-			current_file.put_string (c_ge_scoop_call)
-			current_file.put_character ('*')
-			current_file.put_character (' ')
-			current_file.put_string (c_se_call)
-			print_semicolon_newline
-			print_indentation
-			current_file.put_string (c_se_sync)
-			print_assign_to
-			current_file.put_string (c_ge_new_scoop_synchronization)
-			current_file.put_character ('(')
-			current_file.put_character (')')
-			print_semicolon_newline
-			print_indentation
-			current_file.put_string (c_ge_scoop_session_add_running_call)
-			current_file.put_character ('(')
-			current_file.put_string (c_sr)
-			print_comma
-			current_file.put_string (c_se0)
-			print_comma
-			current_file.put_string (c_se_sync)
-			current_file.put_character (')')
-			print_semicolon_newline
-			print_indentation
-			current_file.put_string (c_se_call)
-			print_assign_to
-			current_file.put_string (c_ge_new_scoop_call)
-			current_file.put_character ('(')
-			current_file.put_string (c_sr)
-			print_comma
-			current_file.put_character ('0')
-			print_comma
-			current_file.put_character ('0')
-			print_comma
-			current_file.put_string (c_sizeof)
-			current_file.put_character ('(')
-			current_file.put_string (c_ge_scoop_call)
-			current_file.put_character (')')
-			current_file.put_character (')')
-			print_semicolon_newline
-			print_indentation
-			current_file.put_string (c_se_call)
-			current_file.put_string (c_arrow)
-			current_file.put_string (c_synchronization)
-			print_assign_to
-			current_file.put_string (c_se_sync)
-			print_semicolon_newline
-			print_indentation
-			current_file.put_string (c_ge_scoop_session_add_call)
-			current_file.put_character ('(')
-			print_separate_argument_session_name (a_name, current_file)
-			print_comma
-			current_file.put_string (c_se_call)
-			current_file.put_character (')')
-			print_semicolon_newline
-			dedent
-			print_indentation
-			current_file.put_character ('}')
-			current_file.put_character (' ')
-			current_file.put_string (c_else)
-			current_file.put_character (' ')
-			current_file.put_character ('{')
-			current_file.put_new_line
-			indent
-			print_indentation
-			current_file.put_string (c_se_wait)
-			print_assign_to
-			current_file.put_character ('%'')
-			current_file.put_character ('\')
-			current_file.put_character ('1')
-			current_file.put_character ('%'')
-			print_semicolon_newline
-			dedent
-			print_indentation
-			current_file.put_character ('}')
-			current_file.put_new_line
-			dedent
-			print_indentation
-			current_file.put_character ('}')
-			current_file.put_new_line
 		end
 
 	print_synchronize_current_thread_scoop_session
@@ -27267,7 +26885,9 @@ current_file.put_character ('0')
 			current_file.put_string (c_if)
 			current_file.put_character (' ')
 			current_file.put_character ('(')
-			current_file.put_string (c_se_wait)
+			current_file.put_string (c_se_current)
+			print_and_then
+			current_file.put_string (c_se1)
 			current_file.put_character (')')
 			current_file.put_character (' ')
 			current_file.put_character ('{')
@@ -27291,7 +26911,7 @@ current_file.put_character ('0')
 			current_file.put_character ('(')
 			current_file.put_string (c_sr)
 			print_comma
-			current_file.put_string (c_se0)
+			current_file.put_string (c_se1)
 			print_comma
 			current_file.put_string (c_se_sync)
 			current_file.put_character (')')
@@ -27364,7 +26984,7 @@ current_file.put_character ('0')
 			current_file.put_new_line
 		end
 
-	print_close_separate_argument_scoop_session (a_name: ET_IDENTIFIER; a_inline: BOOLEAN; a_in_wait_condition: BOOLEAN)
+	print_close_separate_argument_scoop_session (a_name: ET_IDENTIFIER; a_in_wait_condition: BOOLEAN)
 			-- Print code to close SCOOP session of separate argument of `a_name`.
 		require
 			a_name_not_void: a_name /= Void
@@ -27378,6 +26998,10 @@ current_file.put_character ('0')
 			print_separate_argument_session_name (a_name, current_file)
 			current_file.put_character (')')
 			current_file.put_character (' ')
+			current_file.put_character ('{')
+			current_file.put_new_line
+			indent
+			print_indentation
 			current_file.put_string (c_ge_scoop_session_close)
 			current_file.put_character ('(')
 			current_file.put_string (c_sr)
@@ -27385,25 +27009,24 @@ current_file.put_character ('0')
 			print_separate_argument_session_name (a_name, current_file)
 			print_comma
 			if a_in_wait_condition then
-				current_file.put_character ('%'')
-				current_file.put_character ('\')
 				current_file.put_character ('1')
-				current_file.put_character ('%'')
 			else
 				current_file.put_character ('0')
 			end
 			current_file.put_character (')')
 			print_semicolon_newline
-			if a_inline or a_in_wait_condition then
-					-- Set the session to NULL so that we don't try to
-					-- close it again from it in case of an exception
-					-- or a wait condition.
-				print_indentation
-				print_separate_argument_session_name (a_name, current_file)
-				print_assign_to
-				current_file.put_character ('0')
-				print_semicolon_newline
-			end
+				-- Set the session to NULL so that we don't try to
+				-- close it again from it in case of an exception
+				-- or a wait condition.
+			print_indentation
+			print_separate_argument_session_name (a_name, current_file)
+			print_assign_to
+			current_file.put_character ('0')
+			print_semicolon_newline
+			dedent
+			print_indentation
+			current_file.put_character ('}')
+			current_file.put_new_line
 		end
 
 	print_protect_all_scoop_sessions (a_feature: ET_FEATURE_CLOSURE)
@@ -27538,9 +27161,10 @@ current_file.put_character ('0')
 					current_file.put_character ('(')
 					print_separate_argument_session_name (l_name, current_file)
 					print_and_then
-					print_separate_argument_session_is_open_name (l_name, current_file)
-					print_equal_to
-					current_file.put_character ('1')
+					current_file.put_character ('!')
+					print_separate_argument_session_name (l_name, current_file)
+					current_file.put_string (c_arrow)
+					current_file.put_string (c_nested_parent)
 					current_file.put_character (')')
 					print_semicolon_newline
 				end
@@ -48447,18 +48071,6 @@ feature {NONE} -- Feature name generation
 			end
 		end
 
-	print_separate_argument_session_is_open_name (a_name: ET_IDENTIFIER; a_file: KI_TEXT_OUTPUT_STREAM)
-			-- Print name of SCOOP session's 'is_open' for separate argument `a_name' to `a_file'.
-		require
-			a_name_not_void: a_name /= Void
-			a_name_separate_argument: a_name.is_argument or a_name.is_inline_separate_argument
-			a_file_not_void: a_file /= Void
-			a_file_open_write: a_file.is_open_write
-		do
-			print_separate_argument_session_name (a_name, a_file)
-			a_file.put_string (once "_is_open")
-		end
-
 	print_equality_function_name (i: INTEGER; a_routine: ET_DYNAMIC_FEATURE; a_type: ET_DYNAMIC_PRIMARY_TYPE; a_file: KI_TEXT_OUTPUT_STREAM)
 			-- Print name of `i'-th equality ('=' or '/=' as well as '~' or '/~') function
 			-- appearing in `a_routine' from `a_type' to `a_file'.
@@ -53327,6 +52939,7 @@ feature {NONE} -- Constants
 	c_extern: STRING = "extern"
 	c_feature_name: STRING = "feature_name"
 	c_find_referers: STRING = "find_referers"
+	c_first_locked_session: STRING = "first_locked_session"
 	c_flags: STRING = "flags"
 	c_float: STRING = "float"
 	c_for: STRING = "for"
@@ -53587,7 +53200,6 @@ feature {NONE} -- Constants
 	c_ge_scoop_session_close: STRING = "GE_scoop_session_close"
 	c_ge_scoop_session_is_impersonation_allowed: STRING = "GE_scoop_session_is_impersonation_allowed"
 	c_ge_scoop_session_is_open: STRING = "GE_scoop_session_is_open"
-	c_ge_scoop_session_is_running: STRING = "GE_scoop_session_is_running"
 	c_ge_scoop_session_is_synchronized: STRING = "GE_scoop_session_is_synchronized"
 	c_ge_scoop_session_open: STRING = "GE_scoop_session_open"
 	c_ge_scoop_session_set_eiffel_called: STRING = "GE_scoop_session_set_eiffel_called"
@@ -53714,6 +53326,7 @@ feature {NONE} -- Constants
 	c_memcmp: STRING = "memcmp"
 	c_mutex: STRING = "mutex"
 	c_mutex_suffix: STRING = "_mutex"
+	c_nested_parent: STRING = "nested_parent"
 	c_not: STRING = "!"
 	c_not_equal: STRING = "!="
 	c_not_not: STRING = ""
@@ -53737,11 +53350,11 @@ feature {NONE} -- Constants
 	c_sc: STRING = "sc"
 	c_se: STRING = "se"
 	c_se0: STRING = "se0"
+	c_se1: STRING = "se1"
+	c_se2: STRING = "se2"
 	c_se_call: STRING = "se_call"
-	c_se_had_lock: STRING = "se_had_lock"
-	c_se_is_open: STRING = "se_is_open"
+	c_se_current: STRING = "se_current"
 	c_se_sync: STRING = "se_sync"
-	c_se_wait: STRING = "se_wait"
 	c_size_t: STRING = "size_t"
 	c_sizeof: STRING = "sizeof"
 	c_sprecond: STRING = "sprecond"

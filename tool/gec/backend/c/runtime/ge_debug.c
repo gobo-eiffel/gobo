@@ -2196,6 +2196,31 @@ static void GE_unprotected_debug_write_scoop_variables_body(uint32_t thread_id, 
 	GE_mutex_unlock((EIF_POINTER)l_thread->debug_mutex); 
 }
 
+
+/*
+ * Number of Eiffel calls in `a_session`.
+ * Require: `a_session` not NULL.
+ * Require: `GE_debug_is_stopped` is true.
+ * 
+ * Called by the debugger thread.
+ */
+static uint32_t GE_debug_scoop_call_count(GE_scoop_session* a_session)
+{
+	/* All Eiffel threads are stopped or blocking, so we can safely access
+	 * the SCOOP data. */
+	GE_scoop_call* l_call = a_session->first_call;
+	uint32_t l_call_count = 0;
+	while (l_call) {
+		if (l_call->session) {
+			l_call_count += GE_debug_scoop_call_count(l_call->session);
+		} else if (l_call->callee_class_name && l_call->callee_feature_name) {
+			l_call_count++;
+		}
+		l_call = l_call->next;
+	}
+	return l_call_count;
+}
+
 /*
  * Write body of "scoopRegionVariables" response for `a_region` to `GE_debug_out`.
  * Require: `a_region` not NULL.
@@ -2265,14 +2290,7 @@ static void GE_unprotected_debug_write_scoop_region_variables_body(GE_scoop_regi
 					}
 					fprintf(GE_debug_out, ",\"variablesReference\":");
 					fprintf(GE_debug_out, "{\"kind\":\"scoop_session\",\"id\":\"0x%016" EIF_POINTER_DISPLAY "\"}", (uintptr_t)l_session);
-					GE_scoop_call* l_call = l_session->first_call;
-					uint32_t l_call_count = 0;
-					while (l_call) {
-						if (l_call->callee_class_name && l_call->callee_feature_name) {
-							l_call_count++;
-						}
-						l_call = l_call->next;
-					}
+					uint32_t l_call_count = GE_debug_scoop_call_count(l_session);
 					if (l_call_count == 0) {
 						l_call_count = 1;
 					}
@@ -2288,6 +2306,60 @@ static void GE_unprotected_debug_write_scoop_region_variables_body(GE_scoop_regi
 		}
 	}
 	fprintf(GE_debug_out, "]}");
+}
+
+/*
+ * Write Eiffel calls of `a_session` to `GE_debug_out`.
+ * Require: `a_session` not NULL.
+ * Require: `GE_debug_is_stopped` is true.
+ *
+ * Called by the debugger thread.
+ * Not thread-safe.
+ * Need to be protected by:
+ * - `GE_debug_mutex`.
+ */
+static void GE_unprotected_debug_write_scoop_calls(GE_scoop_session* a_session, uint32_t start, uint32_t count, uint32_t* i, uint32_t* nb)
+{
+	/* All Eiffel threads are stopped or blocking, so we can safely access
+	 * the SCOOP data. */
+	GE_scoop_call* l_call = a_session->first_call;
+	while (l_call) {
+		if (l_call->session) {
+			GE_unprotected_debug_write_scoop_calls(l_call->session, start, count, i, nb);
+			l_call = l_call->next;
+			continue;
+		} else if (!l_call->callee_class_name || !l_call->callee_feature_name) {
+			l_call = l_call->next;
+			continue;
+		}
+		if (*i >= start) {
+			if (*nb > 0) {
+				fputc(',', GE_debug_out);
+			}
+			if (l_call->is_synchronous) {
+				fprintf(GE_debug_out, "{\"name\":\"Synchronous call ");
+			} else {
+				fprintf(GE_debug_out, "{\"name\":\"Asynchronous call ");
+			}
+			GE_unprotected_debug_write_escaped_class_and_feature_names(l_call->callee_class_name, l_call->callee_feature_name);
+			fprintf(GE_debug_out, "\",\"value\":\"from ");
+			GE_unprotected_debug_write_escaped_class_and_feature_names(l_call->caller_class_name, l_call->caller_feature_name);
+			fputc('\"', GE_debug_out);
+			const char* l_filename = l_call->caller_filename;
+			if (l_call->caller_line > 0 && l_filename && l_filename[0] != 0) {
+				fprintf(GE_debug_out, ",\"declarationLocationReference\":{\"source\":{\"path\":\"");
+				GE_unprotected_debug_write_escaped_string(l_filename);
+				fprintf(GE_debug_out, "\"},\"line\":%u,\"column\":%u}", l_call->caller_line, l_call->caller_column);
+			}
+			fprintf(GE_debug_out, ",\"variablesReference\":0}");
+			(*nb)++;
+			if (count > 0 && *nb >= count) {
+				break;
+			}
+		}
+		(*i)++;
+		l_call = l_call->next;
+	}
 }
 
 /*
@@ -2313,43 +2385,7 @@ static void GE_unprotected_debug_write_scoop_session_variables_body(GE_scoop_ses
 	if(strcmp(filter, "named") == 0 || strcmp(filter, "all") == 0) {
 		uint32_t i = 0;
 		uint32_t nb = 0;
-		
-		/* All Eiffel threads are stopped or blocking, so we can safely access
-		 * the SCOOP data. */
-		GE_scoop_call* l_call = a_session->first_call;
-		while (l_call) {
-			if (!l_call->callee_class_name || !l_call->callee_feature_name) {
-				l_call = l_call->next;
-				continue;
-			}
-			if (i >= start) {
-				if (nb > 0) {
-					fputc(',', GE_debug_out);
-				}
-				if (l_call->is_synchronous) {
-					fprintf(GE_debug_out, "{\"name\":\"Synchronous call ");
-				} else {
-					fprintf(GE_debug_out, "{\"name\":\"Asynchronous call ");
-				}
-				GE_unprotected_debug_write_escaped_class_and_feature_names(l_call->callee_class_name, l_call->callee_feature_name);
-				fprintf(GE_debug_out, "\",\"value\":\"from ");
-				GE_unprotected_debug_write_escaped_class_and_feature_names(l_call->caller_class_name, l_call->caller_feature_name);
-				fputc('\"', GE_debug_out);
-				const char* l_filename = l_call->caller_filename;
-				if (l_call->caller_line > 0 && l_filename && l_filename[0] != 0) {
-					fprintf(GE_debug_out, ",\"declarationLocationReference\":{\"source\":{\"path\":\"");
-					GE_unprotected_debug_write_escaped_string(l_filename);
-					fprintf(GE_debug_out, "\"},\"line\":%u,\"column\":%u}", l_call->caller_line, l_call->caller_column);
-				}
-				fprintf(GE_debug_out, ",\"variablesReference\":0}");
-				nb++;
-				if (count > 0 && nb >= count) {
-					break;
-				}
-			}
-			i++;
-			l_call = l_call->next;
-		}
+		GE_unprotected_debug_write_scoop_calls(a_session, start, count, &i, &nb);
 		if (i == 0) {
 			fprintf(GE_debug_out, "{\"name\":\"No pending separate call\",\"value\":\"\",\"variablesReference\":0}");
 			i++;
@@ -2368,6 +2404,8 @@ static void GE_unprotected_debug_write_scoop_session_variables_body(GE_scoop_ses
 					l_passive = " (passive)";
 				}
 				fprintf(GE_debug_out, "{\"name\":\"Called from region%s\",\"value\":\"<0x%" EIF_POINTER_DISPLAY ">\",\"variablesReference\":", l_passive, (uintptr_t)l_region);
+				/* All Eiffel threads are stopped or blocking, so we can safely access
+				 * the SCOOP data. */
 				l_session = l_region->first_session;
 				while (l_session) {
 					l_session_count++;
