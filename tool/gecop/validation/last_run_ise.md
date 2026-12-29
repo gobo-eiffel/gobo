@@ -4,8 +4,8 @@ Running Test Cases
 
 Test Summary for validation
 
-    # Passed:     767 tests
-    # FAILED:     321 tests
+    # Passed:     766 tests
+    # FAILED:     322 tests
     # Aborted:    0 test
     # Total:      1088 tests
 
@@ -27,6 +27,7 @@ FAIL:  \[[semantics/m9as/test\_generic\_target\_1](semantics/m9as/test\_generic\
 FAIL:  \[[semantics/m9ea/test\_two\_separate\_arguments\_4](semantics/m9ea/test\_two\_separate\_arguments\_4)\] test\_failed</br>
 FAIL:  \[[semantics/m9ea/test\_two\_separate\_arguments\_7](semantics/m9ea/test\_two\_separate\_arguments\_7)\] test\_failed</br>
 FAIL:  \[[semantics/m9ea/test\_two\_separate\_arguments\_9](semantics/m9ea/test\_two\_separate\_arguments\_9)\] test\_failed</br>
+FAIL:  \[[semantics/m9ea/test\_two\_separate\_arguments\_10](semantics/m9ea/test\_two\_separate\_arguments\_10)\] test\_failed</br>
 FAIL:  \[[semantics/m9se/test\_command\_asynchronous\_8](semantics/m9se/test\_command\_asynchronous\_8)\] test\_failed</br>
 FAIL:  \[[semantics/mbas/test\_expanded\_convert\_to\_2](semantics/mbas/test\_expanded\_convert\_to\_2)\] test\_failed</br>
 FAIL:  \[[semantics/mbre1/test\_conversion\_expanded\_2](semantics/mbre1/test\_conversion\_expanded\_2)\] test\_failed</br>

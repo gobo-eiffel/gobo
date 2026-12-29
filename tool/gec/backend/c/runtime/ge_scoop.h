@@ -62,7 +62,7 @@ extern "C" {
  * - `mutex` and `condition_variable` are used to wait for synchronization.
  */
 typedef volatile struct {
-	char volatile wait;
+	uint8_t volatile wait;
 	EIF_MUTEX_TYPE* volatile mutex;
 	EIF_COND_TYPE* volatile condition_variable;
 } GE_scoop_synchronization;
@@ -79,6 +79,10 @@ typedef volatile struct {
  *   is a query, or if one of its arguments is locked.
  * 
  * - `synchronization` is used to establish synchronization.
+ * 
+ * - `session` is used when the region of a separate argument was already locked
+ *    by the region of the caller. The current call will execute the calls of
+ *    this session (`execute` is null in this case).
  * 
  * - `execute` is the feature to be executed. It can be null in case of a synchronization
  *   call.
@@ -101,8 +105,9 @@ typedef volatile struct GE_scoop_call_struct GE_scoop_call;
 typedef volatile struct GE_scoop_session_struct GE_scoop_session;
 struct GE_scoop_call_struct {
 	GE_scoop_region* volatile caller;
-	char volatile is_synchronous;
+	uint8_t volatile is_synchronous;
 	GE_scoop_synchronization* volatile synchronization;
+	GE_scoop_session* volatile session;
 	void (*volatile execute)(GE_context*, GE_scoop_session*, GE_scoop_call*);
 	GE_scoop_call* volatile next;
 #ifdef GE_DEBUG_MODE
@@ -125,8 +130,10 @@ struct GE_scoop_call_struct {
  * 
  * - `callee` is the region of the targets of the calls.
  * 
- * - `is_synchronized` indicates whether `callee' synchronously triggered directly (=1)
- *   or indirectly (>1) the calls of this session. Needed in case of callbacks. It is
+ * - `is_callback`: is current session a special session for potential callbacks.
+ * 
+ * - `is_synchronized` indicates whether `callee' synchronously triggered (directly
+ *   or indirectly) the calls of this session. Needed in case of callbacks. It is
  *   not protected by a mutex.
  * 
  * - `is_open` is the number of times this session is being open. When 0, no more calls
@@ -148,6 +155,12 @@ struct GE_scoop_call_struct {
  * 
  * - `no_wait_condition_notification` indicates whether no wait condition notification
  *   should be sent when closing this session. It is protected by `mutex'.
+ * 
+ * - `nested_parent`, if not null, is a locked session within which the current session
+ *   is nested. Not protected, set when opened and never modified after that.
+ *
+ * - `nested_child`, if not null, is a locked session which is nested within the current
+ *   session. Protected by `mutex`.
  * 
  * - `next_locked_session` is used to keep together sessions locked by the enclosing
  *   (caller) region. It is set and accessed by the thread currently associated with
@@ -184,12 +197,15 @@ struct GE_scoop_session_struct {
 	GE_scoop_region* volatile caller;
 #endif
 	GE_scoop_region* volatile callee;
-	uint32_t volatile is_synchronized;
+	uint8_t volatile is_callback;
+	uint8_t volatile is_synchronized;
 	uint32_t volatile is_open;
-	char volatile is_submitted;
-	char volatile is_running;
-	char volatile was_eiffel_called;
-	char volatile no_wait_condition_notification;
+	uint8_t volatile is_submitted;
+	uint8_t volatile is_running;
+	uint8_t volatile was_eiffel_called;
+	uint8_t volatile no_wait_condition_notification;
+	GE_scoop_session* volatile nested_parent;
+	GE_scoop_session* volatile nested_child;
 	GE_scoop_session* volatile next_locked_session;
 	GE_scoop_session* volatile next_sibling_session;
 	GE_scoop_session* volatile previous;
@@ -277,13 +293,13 @@ struct GE_scoop_region_struct {
 	EIF_SCP_PID volatile id;
 #endif
 	GE_context* volatile context;
-	char volatile is_passive;
+	uint8_t volatile is_passive;
 	EIF_REFERENCE volatile exception_manager;
 	GE_onces* volatile process_onces;
 	GE_onces* volatile thread_onces;
-	char volatile is_impersonation_allowed;
-	char volatile is_dirty;
-	char volatile progagate_exception;
+	uint8_t volatile is_impersonation_allowed;
+	uint8_t volatile is_dirty;
+	uint8_t volatile progagate_exception;
 	GE_scoop_region** volatile keep_alive;
 	GE_scoop_session* volatile first_locked_session;
 	GE_scoop_session* volatile first_session;
@@ -331,7 +347,7 @@ extern uint32_t GE_decrement_scoop_sessions_count(void);
 /*
  * New of SCOOP region.
  */
-extern GE_scoop_region* GE_new_scoop_region(GE_context* a_context, char a_is_passive);
+extern GE_scoop_region* GE_new_scoop_region(GE_context* a_context, uint8_t a_is_passive);
 
 /* 
  * Create (or reuse an existing) SCOOP session to register calls from
@@ -349,9 +365,9 @@ extern GE_scoop_region* GE_new_scoop_region(GE_context* a_context, char a_is_pas
  * - `mutex` of the returned session to update its `is_open`.
  */
 #ifdef GE_DEBUG_MODE
-extern GE_scoop_session* GE_scoop_session_open(GE_scoop_region* a_caller, GE_scoop_region* a_callee, GE_scoop_session* a_sibling, GE_debug_variable* a_variable);
+extern GE_scoop_session* GE_scoop_session_open(GE_scoop_region* a_caller, GE_scoop_region* a_callee, GE_scoop_session* a_previous_locks_last_session, GE_scoop_session* a_sibling, GE_debug_variable* a_variable);
 #else
-extern GE_scoop_session* GE_scoop_session_open(GE_scoop_region* a_caller, GE_scoop_region* a_callee, GE_scoop_session* a_sibling);
+extern GE_scoop_session* GE_scoop_session_open(GE_scoop_region* a_caller, GE_scoop_region* a_callee, GE_scoop_session* a_previous_locks_last_session, GE_scoop_session* a_sibling);
 #endif
 
 /* 
@@ -367,7 +383,7 @@ extern GE_scoop_session* GE_scoop_session_open(GE_scoop_region* a_caller, GE_sco
  * - `a_session->mutex`.
  * - `a_session->callee->mutex` when it is a passive region.
  */
-extern void GE_scoop_session_close(GE_scoop_region* a_caller, GE_scoop_session* a_session, char a_no_wait_condition_notification);
+extern void GE_scoop_session_close(GE_scoop_region* a_caller, GE_scoop_session* a_session, uint8_t a_no_wait_condition_notification);
 
 /*
  * New of SCOOP synchronization.
@@ -382,7 +398,7 @@ extern void GE_free_scoop_synchronization(GE_scoop_synchronization* a_synchroniz
 /* 
  * New SCOOP call.
  */
-extern GE_scoop_call* GE_new_scoop_call(GE_scoop_region* a_caller, char a_is_synchronous, void (*a_execute)(GE_context*, GE_scoop_session*, GE_scoop_call*), size_t a_size);
+extern GE_scoop_call* GE_new_scoop_call(GE_scoop_region* a_caller, uint8_t a_is_synchronous, void (*a_execute)(GE_context*, GE_scoop_session*, GE_scoop_call*), size_t a_size);
 
 /* 
  * Add SCOOP call `a_call' to `a_session'.
@@ -408,12 +424,25 @@ extern void GE_scoop_session_add_sync_call(GE_scoop_region* a_caller, GE_scoop_s
 
 /* 
  * Add a SCOOP call to `a_session' to indicate that `a_session` is running.
+ * Used for multisession synchronization.
  *
  * To be executed by the thread associated with `a_caller'.
  * 
  * Thread-safe.
  */
 extern void GE_scoop_session_add_running_call(GE_scoop_region* a_caller, GE_scoop_session* a_session, GE_scoop_synchronization* a_synchronization);
+
+/* 
+ * Add a SCOOP call to `a_session' to indicate that `a_session` is waiting
+ * for another session to start running.
+ * Used for multisession synchronization.
+ *
+ * To be executed by the thread associated with `a_caller'.
+ * 
+ * Thread-safe.
+ */
+extern void GE_scoop_session_add_waiting_call(GE_scoop_region* a_caller, GE_scoop_session* a_session, GE_scoop_synchronization* a_synchronization);
+
 
 /*
  * New of SCOOP precondition to indicate that `a_caller' failed to satisfy
@@ -484,7 +513,7 @@ extern void GE_scoop_region_impersonate(GE_scoop_region* a_caller, GE_scoop_regi
  * Protected by:
  * - `a_session->callee->mutex`.
  */
-extern char GE_scoop_session_is_impersonation_allowed(GE_scoop_session* a_session);
+extern uint8_t GE_scoop_session_is_impersonation_allowed(GE_scoop_session* a_session);
 
 /*
  * Indicate whether `a_region' allows or not the processors of the regions of callers
@@ -494,7 +523,7 @@ extern char GE_scoop_session_is_impersonation_allowed(GE_scoop_session* a_sessio
  * Protected by:
  * - `a_region->mutex`
  */
-extern void GE_scoop_region_set_impersonation_allowed(GE_scoop_region* a_region, char a_value);
+extern void GE_scoop_region_set_impersonation_allowed(GE_scoop_region* a_region, uint8_t a_value);
 
 /*
  * Is `a_callee' locked (directly or indirectly) by the processor of `a_caller'?
@@ -524,7 +553,7 @@ extern char GE_scoop_region_has_lock_on(GE_scoop_region* a_caller, GE_scoop_regi
  * Protected by:
  * - `a_session->mutex`.
  */
-extern char GE_scoop_session_was_eiffel_called(GE_scoop_session* a_session);
+extern uint8_t GE_scoop_session_was_eiffel_called(GE_scoop_session* a_session);
 
 /*
  * Indicate that some Eiffel code been called or not within `a_session'.
@@ -533,7 +562,7 @@ extern char GE_scoop_session_was_eiffel_called(GE_scoop_session* a_session);
  * Protected by:
  * - `a_session->mutex`.
  */
-extern void GE_scoop_session_set_eiffel_called(GE_scoop_session* a_session, char a_value);
+extern void GE_scoop_session_set_eiffel_called(GE_scoop_session* a_session, uint8_t a_value);
 
 /*
  * Number of times `a_session` is being open. When 0, no more calls will be added.
@@ -555,7 +584,7 @@ extern uint32_t GE_scoop_session_is_open(GE_scoop_session* a_session);
  * Protected by:
  * - `a_session->callee->mutex`.
  */
-extern char GE_scoop_session_is_running(GE_scoop_session* a_session);
+extern uint8_t GE_scoop_session_is_running(GE_scoop_session* a_session);
 
 /*
  * Perform lock passing from the processor of `a_caller' to the processor of `a_callee' 
