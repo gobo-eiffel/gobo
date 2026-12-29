@@ -22,6 +22,8 @@
   of Eiffel systems.
 * Increased the chances for SCOOP regions to be garbage collected
   by the Boehm GC when they contain no Eiffel objects anymore.
+* Fixed bug when computing the dynamic type set of infix expressions
+  when their left-hand side needs to be converted.
 
 ## Version 26.11.30 - 30 November 2026
 
