@@ -1557,7 +1557,6 @@ static void GE_unprotected_debug_write_scopes_body(uint32_t thread_id, GE_call* 
 			for (i = 0; i < a_frame->object_test_local_count; i++) {
 				if (a_frame->object_test_locals[i]->in_scope) {
 					l_count++;
-					break;
 				}
 			}
 			if (l_count > 0) {
@@ -1574,7 +1573,6 @@ static void GE_unprotected_debug_write_scopes_body(uint32_t thread_id, GE_call* 
 			for (i = 0; i < a_frame->iteration_cursor_count; i++) {
 				if (a_frame->iteration_cursors[i]->in_scope) {
 					l_count++;
-					break;
 				}
 			}
 			if (l_count > 0) {
@@ -1591,7 +1589,6 @@ static void GE_unprotected_debug_write_scopes_body(uint32_t thread_id, GE_call* 
 			for (i = 0; i < a_frame->inline_separate_argument_count; i++) {
 				if (a_frame->inline_separate_arguments[i]->in_scope) {
 					l_count++;
-					break;
 				}
 			}
 			if (l_count > 0) {
@@ -1758,7 +1755,8 @@ static void GE_unprotected_debug_write_object_test_local_variables_body(uint32_t
 	GE_context* l_thread;
 	uint32_t object_test_local_count = 0;
 	uint32_t i;
-	uint32_t nb = 0;
+	uint32_t visible = 0;
+	uint32_t emitted = 0;
 
 	if (!GE_debug_out) {
 		return;
@@ -1790,14 +1788,17 @@ static void GE_unprotected_debug_write_object_test_local_variables_body(uint32_t
 	object_test_local_count = a_frame->object_test_local_count;
 	fprintf(GE_debug_out, "\"success\":true,\"body\":{\"variables\":[");
 	if(strcmp(filter, "named") == 0 || strcmp(filter, "all") == 0) {
-		for (i = start; i < object_test_local_count; i++) {
+		for (i = 0; i < object_test_local_count; i++) {
 			if (a_frame->object_test_locals[i]->in_scope) {
-				if (nb > start) {
+				if (visible++ < start) {
+					continue;
+				}
+				if (emitted > 0) {
 					fputc(',', GE_debug_out);
 				}
 				GE_unprotected_debug_write_variable(a_frame->object_test_locals[i]);
-				nb++;
-				if (count > 0 && nb >= count) {
+				emitted++;
+				if (count > 0 && emitted >= count) {
 					break;
 				}
 			}
@@ -1824,7 +1825,8 @@ static void GE_unprotected_debug_write_iteration_cursor_variables_body(uint32_t 
 	GE_context* l_thread;
 	uint32_t iteration_cursor_count = 0;
 	uint32_t i;
-	uint32_t nb = 0;
+	uint32_t visible = 0;
+	uint32_t emitted = 0;
 
 	if (!GE_debug_out) {
 		return;
@@ -1856,14 +1858,17 @@ static void GE_unprotected_debug_write_iteration_cursor_variables_body(uint32_t 
 	iteration_cursor_count = a_frame->iteration_cursor_count;
 	fprintf(GE_debug_out, "\"success\":true,\"body\":{\"variables\":[");
 	if(strcmp(filter, "named") == 0 || strcmp(filter, "all") == 0) {
-		for (i = start; i < iteration_cursor_count; i++) {
+		for (i = 0; i < iteration_cursor_count; i++) {
 			if (a_frame->iteration_cursors[i]->in_scope) {
-				if (nb > start) {
+				if (visible++ < start) {
+					continue;
+				}
+				if (emitted > 0) {
 					fputc(',', GE_debug_out);
 				}
 				GE_unprotected_debug_write_variable(a_frame->iteration_cursors[i]);
-				nb++;
-				if (count > 0 && nb >= count) {
+				emitted++;
+				if (count > 0 && emitted >= count) {
 					break;
 				}
 			}
@@ -1890,7 +1895,8 @@ static void GE_unprotected_debug_write_inline_separate_argument_variables_body(u
 	GE_context* l_thread;
 	uint32_t inline_separate_argument_count = 0;
 	uint32_t i;
-	uint32_t nb = 0;
+	uint32_t visible = 0;
+	uint32_t emitted = 0;
 
 	if (!GE_debug_out) {
 		return;
@@ -1922,14 +1928,17 @@ static void GE_unprotected_debug_write_inline_separate_argument_variables_body(u
 	inline_separate_argument_count = a_frame->inline_separate_argument_count;
 	fprintf(GE_debug_out, "\"success\":true,\"body\":{\"variables\":[");
 	if(strcmp(filter, "named") == 0 || strcmp(filter, "all") == 0) {
-		for (i = start; i < inline_separate_argument_count; i++) {
+		for (i = 0; i < inline_separate_argument_count; i++) {
 			if (a_frame->inline_separate_arguments[i]->in_scope) {
-				if (nb > start) {
+				if (visible++ < start) {
+					continue;
+				}
+				if (emitted > 0) {
 					fputc(',', GE_debug_out);
 				}
 				GE_unprotected_debug_write_variable(a_frame->inline_separate_arguments[i]);
-				nb++;
-				if (count > 0 && nb >= count) {
+				emitted++;
+				if (count > 0 && emitted >= count) {
 					break;
 				}
 			}
