@@ -30,6 +30,10 @@
   mechanism creates deadlocks with 0.16.0 and does not take
   contents similarities into account with 0.17.0 and 0.17.1.
 
+### gelsp:
+
+* Made sure that error VDUS-3 (undefining a deferred feature) is
+  still reported during incremental code analysis.
 
 ## Version 26.11.30 - 30 November 2026
 
