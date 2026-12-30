@@ -26,7 +26,7 @@
   locked SCOOP regions in case of multiple separate arguments.
 * Fixed bug when computing the dynamic type set of infix expressions
   when their left-hand side needs to be converted.
-* Downgraded Zig toolchain to version 0.15.1 because the caching
+* Downgraded Zig toolchain to version 0.15.2 because the caching
   mechanism creates deadlocks with 0.16.0 and does not take
   contents similarities into account with 0.17.0 and 0.17.1.
 

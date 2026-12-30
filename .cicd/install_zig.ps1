@@ -35,6 +35,10 @@ if ($LastExitCode -ne 0) {
 # Caching creates deadlocks with 0.16.0.
 # Caching does not take contents similarities into account with 0.17.0 and 0.17.1.
 $GOBO_CI_ZIG_VERSION = "0.15.2"
+if ($GOBO_CI_OS -eq "macos") {
+	# Use 0.16.0 on MacOS because it is required when running on MacOS 26 in github pipelines.
+	$GOBO_CI_ZIG_VERSION = "0.16.0"
+}
 $GOBO_CI_ZIG_PATH = "https://ziglang.org/download/$GOBO_CI_ZIG_VERSION"
 # $GOBO_CI_ZIG_PATH = "https://ziglang.org/builds"
 
