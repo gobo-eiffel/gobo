@@ -1697,7 +1697,7 @@ feature {NONE} -- Feature adaptation validity
 				check has_undefine: a_parent_feature.has_undefine end
 				l_precursor_feature := a_parent_feature.precursor_feature
 				if l_precursor_feature.is_deferred then
-						-- This is not a fatal error for gelint.
+					set_fatal_error (current_class)
 					error_handler.report_vdus3a_error (current_class, a_parent_feature.parent, l_undefine_name)
 				end
 				if l_precursor_feature.is_frozen then
