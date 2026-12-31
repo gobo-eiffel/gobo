@@ -1,6 +1,6 @@
 # Release History
 
-## Version xx.xx.xx - xxxx
+## Version 26.12.31 - 31 December 2026
 
 ### gec
 
